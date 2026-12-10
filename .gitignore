@@ -2,7 +2,6 @@
 config.local.md
 report/
 *.local
-*.local.*
 denylist*
 node_modules/
 .DS_Store
