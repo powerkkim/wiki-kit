@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.3</title>
+<title>업무 아틀라스 v0.4</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -104,12 +104,49 @@
   #page article code { font: 12px ui-monospace, Consolas, "D2Coding", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; word-break: break-all; }
   #page article pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow: auto; } #page article pre code { border: 0; padding: 0; background: none; }
   #page article a { color: var(--read); cursor: pointer; } #page article ul { padding-left: 20px; margin: 6px 0; }
+  .modes { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .modes button { border: 0; border-right: 1px solid var(--line); background: var(--panel); color: var(--sub); padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+  .modes button:last-child { border-right: 0; }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: var(--panel); font-weight: 600; }
+  .view h2 { font-size: 17px; margin: 0 0 4px; } .view h3 { font-size: 13px; margin: 20px 0 8px; color: var(--sub); }
+  .view .lead { color: var(--sub); margin: 0 0 14px; max-width: 900px; }
+  .view table.t { border-collapse: collapse; font-size: 12.5px; background: var(--panel); }
+  .view table.t th, .view table.t td { border: 1px solid var(--line); padding: 4px 9px; text-align: left; vertical-align: top; }
+  .view table.t th { color: var(--sub); font-weight: 600; background: var(--bg); white-space: nowrap; }
+  .view table.t tr.pick { cursor: pointer; } .view table.t tr.pick:hover td { background: var(--hover); } .view table.t tr.on td { background: var(--hover); box-shadow: inset 0 0 0 1px var(--focus); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; margin: 0 0 12px; max-width: 1100px; overflow: hidden; }
+  .card.ro { opacity: 0.85; }
+  .chead { display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .chead b { font: 600 13px ui-monospace, Consolas, "D2Coding", monospace; }
+  .chead .sub { color: var(--sub); font-size: 12px; }
+  .steps { list-style: none; margin: 0; padding: 8px 13px 10px; }
+  .steps li { display: flex; align-items: baseline; gap: 7px; padding: 3px 0; flex-wrap: wrap; }
+  .steps li .nm { font: 12px ui-monospace, Consolas, "D2Coding", monospace; }
+  .steps li.sqlrow { background: var(--bg); border-radius: 6px; padding: 5px 8px; margin: 2px 0; }
+  .arrow { color: var(--sub); }
+  .op { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 7px; color: #fff; flex: none; }
+  .op.ins { background: #2f7d4f; } .op.upd { background: #b3611b; } .op.del { background: #c2372f; } .op.sel { background: transparent; color: var(--read); border: 1px solid var(--read); } .op.mrg { background: #7a4fd6; }
+  .go { color: var(--table); font-weight: 600; cursor: pointer; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; text-decoration: underline dotted; }
+  .go.m { color: var(--menu); } .go.a { color: var(--api); } .go.s { color: var(--sql); }
+  .chip { display: inline-block; font: 11px ui-monospace, Consolas, "D2Coding", monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; background: var(--panel); }
+  .chip.w { border-color: var(--write); color: var(--write); } .chip.r { color: var(--sub); } .chip.hit { background: var(--focus); color: var(--panel); border-color: var(--focus); }
+  .stat { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+  .stat div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; min-width: 110px; }
+  .stat div b { display: block; font-size: 19px; } .stat div span { color: var(--sub); font-size: 12px; }
+  .erd { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; overflow: auto; max-width: 100%; }
+  .erd .tb rect.box { fill: var(--panel); stroke: var(--table); stroke-width: 1.5; } .erd .tb.main rect.box { stroke-width: 2.5; }
+  .erd .tb rect.hd { fill: var(--table); } .erd .tb text.hd { fill: #fff; font-weight: 700; font-size: 12.5px; }
+  .erd .tb.out rect.box { stroke-dasharray: 4 3; } .erd .tb.nb { cursor: pointer; }
+  .erd text { fill: var(--ink); font: 12px ui-monospace, Consolas, "D2Coding", monospace; } .erd text.ty { fill: var(--sub); font-size: 10.5px; }
+  .erd text.w { fill: var(--write); } .erd path.jl { fill: none; stroke: var(--read); stroke-width: 1.6; }
+  .erd rect.jc { fill: var(--read); opacity: 0.13; }
   @media (max-width: 900px) { main { grid-template-columns: 220px 1fr; } #right { display: none; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.3</small></h1>
+  <h1>업무 아틀라스<small>v0.4</small></h1>
+  <div class="modes" id="modes"></div>
   <span class="meta" id="meta"></span>
   <div class="legend">
     <span><i style="border-color:var(--call)"></i>호출·열기</span>
@@ -133,6 +170,9 @@
     <svg id="svg" role="img" aria-label="연결 그림"><g id="view"><g id="edges"></g><g id="nodes"></g></g></svg>
     <div id="matrix" class="cover"></div>
     <div id="page" class="cover"></div>
+    <div id="flow" class="cover view"></div>
+    <div id="impact" class="cover view"></div>
+    <div id="erd" class="cover view"></div>
     <div class="tools">
       <button class="btn" id="bMatrix" title="메뉴와 테이블의 조회·변경 관계를 표로 본다">메뉴×테이블 표</button>
       <button class="btn sq" id="bIn" title="확대" aria-label="확대">+</button>
@@ -157,6 +197,9 @@ const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const byId = new Map(D.nodes.map((n) => [n.id, n]))
 const isType = (id, t) => byId.get(id)?.type === t
+
+const VIEWS = ['flow', 'impact', 'erd']
+let mode = 'graph'
 
 // ---------- 테마 ----------
 try { const t = localStorage.getItem('atlas-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
@@ -321,12 +364,13 @@ function zoom(f, cx, cy) {
   const k = Math.max(0.15, Math.min(3, view.k * f))
   view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; apply()
 }
-function cover(which) { for (const c of ['matrix', 'page']) $(c).style.display = c === which ? 'block' : 'none'; $('bMatrix').textContent = which ? '그림으로' : '메뉴×테이블 표' }
+function cover(which) { for (const c of ['matrix', 'page', 'flow', 'impact', 'erd']) $(c).style.display = c === which ? 'block' : 'none'; $('bMatrix').textContent = which === 'matrix' || which === 'page' ? '그림으로' : '메뉴×테이블 표'; document.querySelector('.tools').style.display = VIEWS.includes(which) ? 'none' : '' }
 function focus(id) {
   if (!byId.has(id)) return
   if (isType(id, 'component') && !expanded) { expanded = true; $('expand').checked = true } // 컴포넌트를 고르면 펼쳐서 보여준다
   root = id; sel = id; tab = byId.get(id).type
   cover(null); drawTabs(); drawList(); draw(); fit(); detail(id)
+  if (mode !== 'graph') render()
 }
 const svg = $('svg'); let drag = null, moved = false
 svg.addEventListener('wheel', (e) => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top) }, { passive: false })
@@ -413,7 +457,7 @@ function showPage(p) {
   cover('page'); $('page').scrollTop = 0
 }
 $('page').onclick = (e) => {
-  if (e.target.id === 'pClose') return cover(null)
+  if (e.target.id === 'pClose') return mode === 'graph' ? cover(null) : render()
   const a = e.target.closest('[data-md]'); if (!a) return
   const u = a.dataset.md.replace(/#.*$/, ''), base = u.startsWith('/') ? [] : curPage.split('/').slice(0, -1)
   for (const s of u.split('/')) { if (s === '..') base.pop(); else if (s && s !== '.') base.push(s) }
@@ -437,6 +481,157 @@ function matrix() {
 }
 $('bMatrix').onclick = () => { if ($('matrix').style.display === 'block' || $('page').style.display === 'block') return cover(null); matrix(); cover('matrix') }
 $('matrix').onclick = (e) => { const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
+
+// ---------- 보기 전환: 연결 / 저장 흐름 / 테이블 영향도 / 데이터 구조 ----------
+const MODES = [['graph', '연결'], ['flow', '저장 흐름'], ['impact', '테이블 영향도'], ['erd', '데이터 구조']]
+const OPS = { insert: ['ins', '등록'], update: ['upd', '수정'], delete: ['del', '삭제'], merge: ['mrg', '등록·수정'], select: ['sel', '조회'] }
+const lineOf = (src) => Number(String(src || '').split(':').pop()) || 0
+const sortKo = (a, b) => label(a).localeCompare(label(b), 'ko')
+const outTag = (n) => (n.outside ? ' <span class="tag">밖</span>' : '')
+const go = (n, cls = '', view = '') => `<button class="go ${cls}" data-id="${esc(n.id)}"${view ? ` data-view="${view}"` : ''} title="${esc(n.id)}">${esc(label(n))}</button>${outTag(n)}`
+const opOf = (n) => n.op || ((fullOut.get(n.id) || []).some((e) => e.type === 'writes') ? 'update' : 'select')
+const opBadge = (n) => { const o = OPS[opOf(n)] || OPS.select; return `<span class="op ${o[0]}">${o[1]}</span>` }
+const tablesOfSql = (id) => (fullOut.get(id) || []).filter((e) => e.type === 'reads' || e.type === 'writes')
+function drawModes() { $('modes').innerHTML = MODES.map(([m, k]) => `<button data-m="${m}" aria-pressed="${m === mode}">${k}</button>`).join('') }
+$('modes').onclick = (e) => { const m = e.target.dataset.m; if (m) setMode(m) }
+function setMode(m) {
+  mode = m; drawModes()
+  const want = m === 'flow' ? 'menu' : m === 'graph' ? tab : 'table'
+  if (want !== tab && cnt(want)) { tab = want; drawTabs(); drawList() }
+  render()
+}
+const pickMenu = () => (isType(root, 'menu') ? root : [...fullAnc(root)].map((x) => byId.get(x)).filter((n) => n.type === 'menu').sort((a, b) => (a.outside ? 1 : 0) - (b.outside ? 1 : 0) || sortKo(a, b))[0]?.id)
+const pickTable = () => (isType(root, 'table') ? root : [...fullDesc(root)].map((x) => byId.get(x)).filter((n) => n.type === 'table').sort((a, b) => (a.outside ? 1 : 0) - (b.outside ? 1 : 0) || a.name.localeCompare(b.name))[0]?.id)
+let colPick = null, showRead = false
+function render() {
+  if (mode === 'graph' || !root) return cover(null)
+  if (mode === 'flow') $('flow').innerHTML = flowView(pickMenu())
+  if (mode === 'impact') $('impact').innerHTML = impactView(pickTable())
+  if (mode === 'erd') $('erd').innerHTML = erdView(pickTable())
+  cover(mode)
+}
+for (const v of VIEWS) $(v).onclick = (e) => {
+  const g = e.target.closest('[data-id]')
+  if (g) { if (g.dataset.view) { mode = g.dataset.view; drawModes() } colPick = null; return focus(g.dataset.id) }
+  const c = e.target.closest('[data-col]'); if (c) { colPick = colPick === c.dataset.col ? null : c.dataset.col; return render() }
+  if (e.target.id === 'fRead') { showRead = e.target.checked; render() }
+}
+const need = (what) => `<p class="lead">왼쪽 목록에서 ${what}를 고른다.</p>`
+
+// ---------- 저장 흐름: 메뉴의 API마다 서비스 → SQL → 테이블·컬럼을 실행 순서로 ----------
+function stepsOf(api) {
+  const out = []
+  const walkDown = (id, depth, path) => {
+    const es = (fullOut.get(id) || []).filter((e) => e.type === 'calls').sort((a, b) => lineOf(a.source) - lineOf(b.source))
+    for (const e of es) {
+      const n = byId.get(e.to); if (!n || out.length > 200) continue
+      out.push({ n, depth, e })
+      if (!path.has(e.to)) walkDown(e.to, depth + 1, new Set([...path, e.to]))
+    }
+  }
+  walkDown(api, 0, new Set([api]))
+  return out
+}
+function flowView(mid) {
+  if (!mid) return need('메뉴')
+  const m = byId.get(mid)
+  const apis = [...fullDesc(mid)].map((x) => byId.get(x)).filter((n) => n.type === 'api').map((a) => {
+    const steps = stepsOf(a.id), sqls = steps.filter((s) => s.n.type === 'sql')
+    const writes = sqls.flatMap((s) => tablesOfSql(s.n.id).filter((e) => e.type === 'writes').map((e) => ({ sql: s.n, t: e.to })))
+    const callers = (fullIn.get(a.id) || []).map((e) => byId.get(e.from)).filter((n) => n.type === 'screen' || n.type === 'component')
+    return { a, steps, writes, callers }
+  }).sort((x, y) => (y.writes.length ? 1 : 0) - (x.writes.length ? 1 : 0) || sortKo(x.a, y.a))
+  const wApis = apis.filter((x) => x.writes.length), rApis = apis.filter((x) => !x.writes.length)
+  // 요약: 이 메뉴가 변경하는 테이블
+  const sum = new Map()
+  for (const x of wApis) for (const w of x.writes) { const o = sum.get(w.t) ?? sum.set(w.t, { ops: new Set(), cols: new Set(), apis: new Set() }).get(w.t); o.ops.add(opOf(w.sql)); (w.sql.cols?.[byId.get(w.t).name]?.w || []).forEach((c) => o.cols.add(c)); o.apis.add(x.a.id) }
+  let h = `<h2>${esc(label(m))} — 저장 흐름</h2><p class="lead">이 메뉴의 API가 실행될 때 어떤 서비스와 SQL이 어떤 순서로 불리고, 어느 테이블의 어떤 컬럼이 바뀌는지 보여준다. 순서는 소스의 줄 순서다. 테이블 이름을 누르면 영향도로 간다.</p>`
+  h += `<div class="stat"><div><b>${wApis.length}</b><span>변경하는 API</span></div><div><b>${sum.size}</b><span>변경되는 테이블</span></div><div><b>${rApis.length}</b><span>조회만 하는 API</span></div></div>`
+  if (sum.size) h += `<h3>이 메뉴가 변경하는 테이블</h3><table class="t"><tr><th>테이블</th><th>종류</th><th>바뀌는 컬럼</th><th>어느 API에서</th></tr>${[...sum].map(([t, o]) => `<tr><td>${go(byId.get(t), '', 'impact')}</td><td>${[...o.ops].map((p) => `<span class="op ${OPS[p][0]}">${OPS[p][1]}</span>`).join(' ')}</td><td>${[...o.cols].map((c) => `<span class="chip w">${esc(c)}</span>`).join('') || (o.ops.has('delete') ? '<span class="empty">행 삭제</span>' : '<span class="empty">컬럼을 뽑지 못했다</span>')}</td><td>${[...o.apis].map((a) => esc(label(byId.get(a)))).join('<br>')}</td></tr>`).join('')}</table>`
+  const card = (x) => `<section class="card${x.writes.length ? '' : ' ro'}"><div class="chead">${x.writes.length ? '<span class="op upd">변경</span>' : '<span class="op sel">조회</span>'}<b>${esc(label(x.a))}</b>${outTag(x.a)}<span class="sub">${x.callers.length ? '부르는 곳: ' + x.callers.map((c) => esc(label(c))).join(', ') : ''}</span></div><ol class="steps">${x.steps.map((s) => {
+    const pad = `style="margin-left:${s.depth * 20}px"`
+    if (s.n.type !== 'sql') return `<li ${pad}><span class="arrow">↳</span><span class="dot${s.n.verified ? ' v' : ''}" style="color:${css(s.n.type)}"></span><span class="nm">${esc(label(s.n))}</span>${outTag(s.n)}</li>`
+    const ts = tablesOfSql(s.n.id).sort((a, b) => (a.type === 'writes' ? 0 : 1) - (b.type === 'writes' ? 0 : 1))
+    return `<li class="sqlrow" ${pad}>${opBadge(s.n)}<span class="nm">${esc(label(s.n))}</span>${s.n.dynamic ? '<span class="tag" title="조건에 따라 문장이 달라진다 (if, foreach, ${})">조건부</span>' : ''}${outTag(s.n)}<span class="arrow">→</span>${ts.map((e) => { const t = byId.get(e.to), c = s.n.cols?.[t.name] || {}; return `<span>${go(t, '', 'impact')} ${(c.w || []).map((k) => `<span class="chip w">${esc(k)}</span>`).join('')}${(c.r || []).slice(0, 12).map((k) => `<span class="chip r">${esc(k)}</span>`).join('')}</span>` }).join(' ') || '<span class="empty">테이블을 찾지 못했다</span>'}</li>`
+  }).join('') || '<li class="empty">서비스나 SQL로 이어지는 연결을 찾지 못했다</li>'}</ol></section>`
+  h += `<h3>변경하는 API (${wApis.length})</h3>` + (wApis.map(card).join('') || '<p class="empty">테이블을 변경하는 API를 찾지 못했다.</p>')
+  h += `<h3><label><input type="checkbox" id="fRead"${showRead ? ' checked' : ''}> 조회만 하는 API도 보기 (${rApis.length})</label></h3>` + (showRead ? rApis.map(card).join('') : '')
+  return h + `<p class="lead" style="margin-top:14px"><span class="chip w">컬럼</span> 값을 쓰는 컬럼 · <span class="chip r">컬럼</span> 조회·조건에 쓰는 컬럼 · 자동 추출 후보이며 확인 전이다.</p>`
+}
+
+// ---------- 테이블 영향도: 이 테이블(컬럼)을 바꾸면 어디가 영향받는가 ----------
+function tableInfo(tid) {
+  const t = byId.get(tid), meta = (D.columns || {})[t.name] || []
+  const cols = new Map(meta.map((c) => [c.name, { ...c, w: [], r: [] }]))
+  const col = (c) => cols.get(c) ?? cols.set(c, { name: c, w: [], r: [] }).get(c)
+  const uses = (fullIn.get(tid) || []).filter((e) => e.type === 'reads' || e.type === 'writes')
+  const sqls = [...new Set(uses.map((e) => e.from))].map((id) => byId.get(id)).filter(Boolean)
+  for (const s of sqls) { const c = s.cols?.[t.name] || {}; (c.w || []).forEach((k) => col(k).w.push(s.id)); (c.r || []).forEach((k) => col(k).r.push(s.id)) }
+  const writes = new Set(uses.filter((e) => e.type === 'writes').map((e) => e.from))
+  return { t, cols, sqls, writes, hasMeta: meta.length > 0 }
+}
+function impactView(tid) {
+  if (!tid) return need('테이블')
+  const { t, cols, sqls, writes, hasMeta } = tableInfo(tid)
+  const row = (s) => { const anc = [...fullAnc(s.id)].map((x) => byId.get(x)); return { s, apis: anc.filter((n) => n.type === 'api'), menus: anc.filter((n) => n.type === 'menu'), c: s.cols?.[t.name] || {} } }
+  let rows = sqls.map(row).sort((a, b) => (writes.has(b.s.id) ? 1 : 0) - (writes.has(a.s.id) ? 1 : 0) || sortKo(a.s, b.s))
+  const menus = new Set(rows.flatMap((r) => r.menus.map((m) => m.id))), outSql = rows.filter((r) => r.s.outside).length
+  const all = rows.length
+  if (colPick) rows = rows.filter((r) => (r.c.w || []).includes(colPick) || (r.c.r || []).includes(colPick))
+  // 같은 API 안에서 함께 변경되는 테이블
+  const together = new Map()
+  for (const r of sqls.map(row).filter((r) => writes.has(r.s.id))) for (const a of r.apis) for (const x of fullDesc(a.id)) if (isType(x, 'sql')) for (const e of tablesOfSql(x)) if (e.type === 'writes' && e.to !== tid) (together.get(e.to) ?? together.set(e.to, new Set()).get(e.to)).add(a.id)
+  let h = `<h2>${esc(t.name)} — 영향도${outTag(t)}</h2><p class="lead">이 테이블을 쓰는 SQL, API, 메뉴다. 컬럼을 누르면 그 컬럼을 쓰는 곳만 남는다. 컬럼이나 테이블을 바꿀 때 확인할 범위다.</p>`
+  h += `<div class="stat"><div><b>${writes.size}</b><span>변경하는 SQL</span></div><div><b>${sqls.length - writes.size}</b><span>조회하는 SQL</span></div><div><b>${menus.size}</b><span>닿는 메뉴</span></div>${hasOut ? `<div><b>${outSql}</b><span>담당 밖 SQL</span></div>` : ''}</div>`
+  h += `<h3>컬럼 (${cols.size})${hasMeta ? '' : ' — SQL에 나온 것만. 전체 컬럼과 타입은 data/raw/columns.csv 를 넣으면 나온다'}</h3>` + (cols.size ? `<table class="t"><tr><th>컬럼</th>${hasMeta ? '<th>타입</th><th>설명</th>' : ''}<th>값을 쓰는 SQL</th><th>조회·조건에 쓰는 SQL</th></tr>${[...cols.values()].map((c) => `<tr class="pick${colPick === c.name ? ' on' : ''}" data-col="${esc(c.name)}"><td><span class="chip${c.w.length ? ' w' : ''}">${esc(c.name)}</span>${c.pk ? ' <span class="tag">PK</span>' : ''}</td>${hasMeta ? `<td>${esc(c.type || '')}</td><td>${esc(c.comment || '')}</td>` : ''}<td>${c.w.length || ''}</td><td>${c.r.length || ''}</td></tr>`).join('')}</table>` : '<p class="empty">컬럼을 뽑지 못했다.</p>')
+  h += `<h3>쓰는 곳 (${rows.length}${colPick ? ` / ${all} — 컬럼 ${esc(colPick)}` : ''})</h3><table class="t"><tr><th>종류</th><th>SQL</th><th>컬럼</th><th>API</th><th>메뉴</th></tr>${rows.slice(0, 400).map((r) => `<tr><td>${opBadge(r.s)}${r.s.dynamic ? ' <span class="tag">조건부</span>' : ''}</td><td>${go(r.s, 's', 'graph')}</td><td>${(r.c.w || []).map((k) => `<span class="chip w${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}${(r.c.r || []).map((k) => `<span class="chip r${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}</td><td>${r.apis.map((a) => esc(label(a)) + outTag(a)).join('<br>') || '<span class="empty">없음</span>'}</td><td>${r.menus.map((m) => go(m, 'm', 'flow')).join('<br>') || '<span class="empty">어느 메뉴에서도 닿지 않는다</span>'}</td></tr>`).join('')}</table>${rows.length > 400 ? `<p class="empty">외 ${rows.length - 400}개</p>` : ''}`
+  if (together.size) h += `<h3>같은 API 안에서 함께 변경되는 테이블 (${together.size})</h3><table class="t"><tr><th>테이블</th><th>API</th></tr>${[...together].map(([x, as]) => `<tr><td>${go(byId.get(x), '', 'impact')}</td><td>${[...as].map((a) => esc(label(byId.get(a)))).join('<br>')}</td></tr>`).join('')}</table>`
+  return h
+}
+
+// ---------- 데이터 구조: 조인 조건에서 찾은 테이블 사이의 관계 ----------
+const JOINS = new Map() // "T1.C1=T2.C2" -> { a: [table, col], b: [table, col], sqls: [] }
+for (const n of D.nodes) if (n.type === 'sql') for (const j of n.joins || []) {
+  const k = j.join('='), o = JOINS.get(k) ?? JOINS.set(k, { a: j[0].split('.'), b: j[1].split('.'), sqls: [] }).get(k)
+  o.sqls.push(n.id)
+}
+function erdView(tid) {
+  if (!tid) return need('테이블')
+  const { t, cols } = tableInfo(tid)
+  const rel = [...JOINS.values()].filter((j) => j.a[0] === t.name || j.b[0] === t.name).map((j) => (j.a[0] === t.name ? { my: j.a[1], ot: j.b[0], oc: j.b[1], sqls: j.sqls } : { my: j.b[1], ot: j.a[0], oc: j.a[1], sqls: j.sqls }))
+  const others = [...new Set(rel.map((r) => r.ot))].sort()
+  let h = `<h2>${esc(t.name)} — 데이터 구조${outTag(t)}</h2><p class="lead">SQL의 조인 조건에서 찾은 관계다. DB에 선언된 관계(FK)가 아니라 실제로 함께 쓰이는 방식이다. 옆 테이블을 누르면 그 테이블 기준으로 다시 그린다.</p>`
+  const RH = 20, HD = 26, BW = 210, GAP = 100
+  const myCols = [...cols.values()].slice(0, 40)
+  const side = (i) => (others.length > 1 && i % 2 ? 'L' : 'R')
+  const boxes = others.map((name, i) => {
+    const n = byId.get('table:' + name), joined = [...new Set(rel.filter((r) => r.ot === name).map((r) => r.oc))]
+    const more = n ? [...tableInfo(n.id).cols.keys()].filter((c) => !joined.includes(c)).slice(0, 5) : []
+    return { name, n, side: side(i), list: [...joined, ...more], joined }
+  })
+  const hasL = boxes.some((b) => b.side === 'L'), cx = hasL ? BW + GAP : 0
+  const place = (list, x) => { let y = 10; for (const b of list) { b.x = x; b.y = y; b.h = HD + b.list.length * RH + 6; y += b.h + 18 } return y }
+  const hL = place(boxes.filter((b) => b.side === 'L'), 0), hR = place(boxes.filter((b) => b.side === 'R'), cx + BW + GAP)
+  const mainH = HD + myCols.length * RH + 6, H2 = Math.max(mainH + 20, hL, hR) + 10, W2 = cx + BW + (boxes.some((b) => b.side === 'R') ? GAP + BW : 0) + 2
+  const my = 10, rowY = (y, i) => y + HD + i * RH + 14
+  const box = (x, y, name, list, cls, id, mark) => `<g class="tb ${cls}"${id ? ` data-id="${esc(id)}"` : ''}><rect class="box" x="${x + 1}" y="${y}" width="${BW - 2}" height="${HD + list.length * RH + 6}" rx="6"></rect><rect class="hd" x="${x + 1}" y="${y}" width="${BW - 2}" height="${HD}" rx="6"></rect><text class="hd" x="${x + 10}" y="${y + 17}">${esc(clip(name, 26))}</text>${list.map((c, i) => mark(c, x, rowY(y, i))).join('')}</g>`
+  const joinedMine = new Set(rel.map((r) => r.my))
+  const mineMark = (c, x, y) => `${joinedMine.has(c.name) ? `<rect class="jc" x="${x + 3}" y="${y - 14}" width="${BW - 6}" height="${RH}"></rect>` : ''}<text class="${c.w.length ? 'w' : ''}" x="${x + 10}" y="${y}">${esc(clip(c.name, 20))}${c.pk ? ' ★' : ''}</text><text class="ty" x="${x + BW - 10}" y="${y}" text-anchor="end">${esc(clip(c.type || '', 12))}</text>`
+  let svgh = box(cx, my, t.name, myCols, 'main', null, mineMark)
+  for (const b of boxes) {
+    svgh += box(b.x, b.y, b.name, b.list, 'nb' + (b.n?.outside ? ' out' : ''), b.n?.id, (c, x, y) => `${b.joined.includes(c) ? `<rect class="jc" x="${x + 3}" y="${y - 14}" width="${BW - 6}" height="${RH}"></rect>` : ''}<text x="${x + 10}" y="${y}">${esc(clip(c, 24))}</text>`)
+    for (const r of rel.filter((r) => r.ot === b.name)) {
+      const i = myCols.findIndex((c) => c.name === r.my), k = b.list.indexOf(r.oc); if (i < 0 || k < 0) continue
+      const y1 = rowY(my, i) - 4, y2 = rowY(b.y, k) - 4, x1 = b.side === 'R' ? cx + BW : cx, x2 = b.side === 'R' ? b.x : b.x + BW, mid = (x2 - x1) / 2
+      svgh += `<path class="jl" d="M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}"><title>${esc(t.name)}.${esc(r.my)} = ${esc(b.name)}.${esc(r.oc)} · SQL ${r.sqls.length}개</title></path>`
+    }
+  }
+  h += `<div class="erd"><svg width="${W2}" height="${H2}" viewBox="0 0 ${W2} ${H2}" role="img" aria-label="테이블 관계">${svgh}</svg></div>`
+  h += `<p class="lead" style="margin-top:8px">빨간 글자는 값을 쓰는 SQL이 있는 컬럼, 파란 줄은 조인에 쓰이는 컬럼${cols.size > 40 ? `, 컬럼 ${cols.size}개 중 40개만 그렸다` : ''}.</p>`
+  h += rel.length ? `<h3>관계 (${rel.length})</h3><table class="t"><tr><th>이 테이블</th><th>상대 테이블</th><th>근거 SQL</th></tr>${rel.map((r) => `<tr><td><span class="chip">${esc(r.my)}</span></td><td>${byId.get('table:' + r.ot) ? go(byId.get('table:' + r.ot), '', 'erd') : esc(r.ot)} <span class="chip">${esc(r.oc)}</span></td><td>${r.sqls.slice(0, 6).map((s) => esc(label(byId.get(s)))).join('<br>')}${r.sqls.length > 6 ? `<br>외 ${r.sqls.length - 6}개` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">이 테이블을 다른 테이블과 조인하는 SQL을 찾지 못했다.</p>'
+  return h
+}
+drawModes()
 
 drawTabs(); drawList()
 const first = D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0] || D.nodes.find((n) => n.type === 'screen' && !n.outside) || D.nodes[0]

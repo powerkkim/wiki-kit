@@ -1,4 +1,4 @@
-// wiki-extract v0.8 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.9 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
@@ -112,10 +112,80 @@ function tablesOf(sqlText) { // -> [{ name, kind, offset }]
   }
   hit(clean, /\b(?:INSERT\s+INTO|MERGE\s+INTO|DELETE\s+FROM|UPDATE)\s+([A-Za-z_][\w.$]*)/gi, 'writes')
   hit(clean.replace(/\bDELETE\s+FROM\s+[A-Za-z_][\w.$]*/gi, (s) => ' '.repeat(s.length)), /\b(?:FROM|JOIN)\s+([A-Za-z_][\w.$]*)/gi, 'reads')
+  for (const it of fromItems(clean.toUpperCase())) { // FROM A a, B b 처럼 쉼표로 나열한 테이블
+    const name = tableName(it.name)
+    if (it.first || NOT_TABLE.has(name) || seen.has('reads' + name)) continue
+    seen.add('reads' + name); out.push({ name, kind: 'reads', offset: it.offset })
+  }
   return out
 }
-function addSql(mapper, id, body, f, line, bodyStart, text) {
+// SQL 한 문장에서 종류, 컬럼, 테이블 사이의 관계를 뽑는다 (후보. 동적 SQL은 조건부로 표시한다)
+const SQL_KW = new Set('SELECT FROM WHERE AND OR NOT NULL IS IN LIKE BETWEEN EXISTS CASE WHEN THEN ELSE END AS ON JOIN LEFT RIGHT INNER OUTER FULL CROSS NATURAL GROUP BY ORDER HAVING UNION ALL DISTINCT ASC DESC LIMIT OFFSET INSERT INTO VALUES UPDATE SET DELETE MERGE USING MATCHED WITH TOP FETCH FIRST ROWS ONLY NEXT ROW OVER PARTITION ROWNUM SYSDATE SYSTIMESTAMP NOW CURRENT_TIMESTAMP CURRENT_DATE DUAL TRUE FALSE FOR ESCAPE ANY SOME INTERVAL NULLS LAST MINUS INTERSECT EXCEPT CONNECT START PRIOR LEVEL NOCYCLE RETURNING LATERAL TABLE'.split(' '))
+const tableName = (s) => s.split('.').pop()
+function fromItems(up) { // FROM 절의 쉼표 목록 (FROM A a, B b) -> [{ name, alias, offset }]
+  const out = []
+  for (const m of up.matchAll(/\bFROM\s+/g)) {
+    let i = m.index + m[0].length, first = true
+    for (;;) {
+      const it = up.slice(i).match(/^\s*([A-Z_][\w.$]*)(?:\s+(?:AS\s+)?([A-Z_]\w*))?/)
+      if (!it) break
+      const alias = it[2] && !SQL_KW.has(it[2]) ? it[2] : null
+      if (!first) out.push({ name: it[1], alias, offset: i + it[0].indexOf(it[1]) })
+      else if (alias) out.push({ name: it[1], alias, offset: i + it[0].indexOf(it[1]), first: true })
+      first = false
+      i += it[0].length - (it[2] && !alias ? it[2].length : 0)
+      const c = up.slice(i).match(/^\s*,/)
+      if (!c) break
+      i += c[0].length
+    }
+  }
+  return out
+}
+function sqlInfo(raw) {
+  const dynamic = /<(if|choose|when|otherwise|foreach)\b|\$\{/.test(raw)
+  const s = raw.replace(/<!--[\s\S]*?-->/g, ' ').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/<set\b[^>]*>/gi, ' SET ').replace(/<where\b[^>]*>/gi, ' WHERE ').replace(/<trim\b[^>]*\bprefix\s*=\s*"([^"]*)"[^>]*>/gi, ' $1 ')
+    .replace(/<[^>]+>/g, ' ').replace(/[#$]\{[^}]*\}/g, ' ? ').replace(/'(?:[^']|'')*'/g, " '' ").replace(/\s+/g, ' ').trim().toUpperCase()
+  const first = s.match(/\b(SELECT|INSERT|UPDATE|DELETE|MERGE)\b/)
+  const op = first ? first[1].toLowerCase() : 'select'
+  const alias = new Map(), tables = new Set()
+  const reg = (name, al) => { const t = tableName(name); if (NOT_TABLE.has(t) || /^[#$?]/.test(name)) return; tables.add(t); alias.set(t, t); if (al && !SQL_KW.has(al)) alias.set(al, t) }
+  for (const m of s.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+([A-Z_][\w.$]*)(?:\s+(?:AS\s+)?([A-Z_]\w*))?/g)) reg(m[1], m[2])
+  for (const it of fromItems(s)) reg(it.name, it.alias)
+  const cols = {}
+  const put = (t, kind, c) => { if (!t || !c || SQL_KW.has(c) || /^\d/.test(c)) return; const o = (cols[t] ??= { w: [], r: [] }); if (!o[kind].includes(c) && o[kind].length < 80) o[kind].push(c) }
+  const only = tables.size === 1 ? [...tables][0] : null
+  // 변경하는 컬럼
+  const target = (s.match(/\b(?:INSERT\s+INTO|MERGE\s+INTO|UPDATE)\s+([A-Z_][\w.$]*)/) || [])[1]
+  const tt = target ? tableName(target) : null
+  for (const m of s.matchAll(/\bINSERT\s*(?:INTO\s+[A-Z_][\w.$]*\s*)?\(([^()]*)\)\s*(?:VALUES|SELECT)/g)) for (const c of m[1].split(',')) put(tt, 'w', c.trim().split('.').pop())
+  for (const m of s.matchAll(/\bSET\s+(.*?)(?=\bWHERE\b|\bWHEN\b|$)/g)) {
+    let depth = 0, cur = ''
+    const parts = []
+    for (const ch of m[1]) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { parts.push(cur); cur = '' } else cur += ch }
+    parts.push(cur)
+    for (const p of parts) { const l = p.match(/^\s*(?:[A-Z_]\w*\.)?([A-Z_]\w*)\s*=/); if (l) put(tt, 'w', l[1]) }
+  }
+  // 읽거나 조건에 쓰는 컬럼, 테이블 사이의 관계
+  for (const m of s.matchAll(/\b([A-Z_]\w*)\.([A-Z_]\w*)\b(?!\s*\((?!\+\)))/g)) if (alias.has(m[1])) put(alias.get(m[1]), 'r', m[2])
+  if (only) for (const m of s.matchAll(/(?<![.\w])([A-Z_][A-Z0-9_]*)\b(?!\s*[.(])/g)) {
+    if (alias.has(m[1]) || /(?:\bAS|\))\s+$/.test(s.slice(Math.max(0, m.index - 4), m.index))) continue // 별칭 이름은 컬럼이 아니다
+    put(only, 'r', m[1])
+  }
+  const joins = [], seen = new Set()
+  for (const m of s.matchAll(/\b([A-Z_]\w*)\.([A-Z_]\w*)\s*(?:\(\+\))?\s*=\s*([A-Z_]\w*)\.([A-Z_]\w*)/g)) {
+    const a = alias.get(m[1]), b = alias.get(m[3])
+    if (!a || !b || a === b) continue
+    const pair = [`${a}.${m[2]}`, `${b}.${m[4]}`].sort(), k = pair.join('=')
+    if (!seen.has(k)) { seen.add(k); joins.push(pair) }
+  }
+  for (const t of Object.keys(cols)) { cols[t].r = cols[t].r.filter((c) => !cols[t].w.includes(c)); if (!cols[t].w.length) delete cols[t].w; if (!cols[t].r.length) delete cols[t].r }
+  return { op, ...(dynamic ? { dynamic: true } : {}), ...(Object.keys(cols).length ? { cols } : {}), ...(joins.length ? { joins } : {}) }
+}
+
+function addSql(mapper, id, body, f, line, bodyStart, text, full = body) {
   const sqlId = addNode(`sql:${mapper}.${id}`, 'sql', `${mapper}.${id}`, src(f, line), f)
+  Object.assign(nodes.get(sqlId), sqlInfo(full))
   sqlIds.set(`${mapper}.${id}`, sqlId)
   if (/\$\{/.test(body)) notes.dynamicSql.push({ file: f, text: `${mapper}.${id} (${src(f, line)}) — \${} 사용, 테이블이 더 있을 수 있다` })
   for (const t of tablesOf(body)) {
@@ -127,7 +197,9 @@ function addSql(mapper, id, body, f, line, bodyStart, text) {
 for (const { f, text, ns, mapper } of xmlMappers) {
   for (const m of text.matchAll(/<(select|insert|update|delete)\b[^>]*\bid\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)) {
     const line = lineAt(text, m.index), bodyStart = m.index + m[0].indexOf(m[3])
-    addSql(mapper, m[2], m[3], f, line, bodyStart, text)
+    const findFrag = (ref) => fragments.get(ref) ?? fragments.get(`${ns}.${ref}`) ?? fragments.get(`${mapper}#${ref}`)
+    const full = m[3].replace(/<include\b[^>]*\brefid\s*=\s*"([^"]+)"[^>]*?(?:\/>|>\s*<\/include>)/g, (x, ref) => ` ${findFrag(ref) ?? ''} `) // 컬럼 분석은 조각을 끼워 넣은 문장으로 한다
+    addSql(mapper, m[2], m[3], f, line, bodyStart, text, full)
     // <include refid> 로 끌어오는 조각의 테이블 (줄 번호는 include 가 있는 줄)
     for (const inc of m[3].matchAll(/<include\b[^>]*\brefid\s*=\s*"([^"]+)"/g)) {
       const frag = fragments.get(inc[1]) ?? fragments.get(`${ns}.${inc[1]}`) ?? fragments.get(`${mapper}#${inc[1]}`)

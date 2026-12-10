@@ -13,9 +13,10 @@
   </select>
 
   <select id="selectOne" resultType="com.sample.claim.Claim">
-    SELECT c.CLAIM_ID, c.TYPE_CD, c.STATUS_CD
-      FROM TB_CLAIM c
-     WHERE c.CLAIM_ID = #{id}
+    SELECT c.CLAIM_ID, c.TYPE_CD, c.STATUS_CD, t.TYPE_NM
+      FROM TB_CLAIM c, TB_CLAIM_TYPE t
+     WHERE c.TYPE_CD = t.TYPE_CD
+       AND c.CLAIM_ID = #{id}
   </select>
 
   <update id="upsertClaim">
@@ -26,7 +27,13 @@
   </update>
 
   <update id="updateStatus">
-    UPDATE TB_CLAIM SET STATUS_CD = #{status} WHERE CLAIM_ID = #{id}
+    UPDATE TB_CLAIM
+    <set>
+      STATUS_CD = #{status},
+      <if test="memo != null">MEMO = #{memo},</if>
+      UPD_DT = SYSDATE
+    </set>
+     WHERE CLAIM_ID = #{id}
   </update>
 
   <insert id="insertHist">

@@ -1,6 +1,6 @@
 # 업무 위키 작성 규칙
 
-- 키트 버전: v0.8 (2026-12-11)
+- 키트 버전: v0.9 (2026-12-11)
 
 이 폴더는 업무 시스템을 정리한 위키다. 너는 이 위키의 편집자이자 안내자다.
 
@@ -40,6 +40,7 @@
 | `tools/wiki-context.mjs` | 메뉴 하나와 관련된 소스 파일의 사본을 `context/`로 가져오는 도구 (Node.js) | 키트 |
 | `context/` | 도구가 가져온 소스 사본. 읽기만 한다. 실제 소스가 들어 있다 | 도구가 만듦. 작업이 끝나면 지움. 밖으로 내보내지 않음 |
 | `tools/wiki-atlas.mjs`, `tools/atlas-template.html` | 시각화 화면 생성 도구 (Node.js) | 키트 |
+| `data/raw/columns.csv` | 테이블의 컬럼 정보 (머리줄 `table,column,type,pk,comment`). 있으면 영향도·데이터 구조 화면에 타입과 설명이 나온다 | 사람이 넣음. 없어도 된다 |
 | `atlas.html` | 연결 데이터를 그림으로 보는 화면. 위키의 실제 내용이 들어 있다 | 도구가 덮어씀. 밖으로 내보내지 않음 |
 | `setup.html`, `tools/wiki-setup.mjs` | 사람이 쓰는 설정 화면. 소스 위치와 담당 범위를 정하고 도구를 실행한다 | 키트. AI는 실행하지 않음 |
 | `report/` | 키트 개선 보고 파일. 밖으로 나가는 유일한 파일 | `/wiki-report`가 만듦 |
@@ -140,6 +141,11 @@
 - 이미 있는 `id`는 새로 만들지 말고 갱신한다.
 - `source`는 "출처 쓰는 법"의 형식 그대로 쓴다. 출처가 없는 항목은 넣지 않는다.
 - `page`는 페이지가 있는 항목에만 넣는다.
+- `sql` 항목에는 저장 흐름과 영향도 화면이 쓰는 값을 함께 넣는다. 소스에서 확인한 것만 넣는다.
+  - `"op"`: `select`, `insert`, `update`, `delete`, `merge` 중 하나
+  - `"cols"`: 테이블별 컬럼. `{ "TB_ORDER": { "w": ["STATUS_CD"], "r": ["ORDER_ID"] } }` — `w`는 값을 쓰는 컬럼, `r`은 조회·조건에만 쓰는 컬럼
+  - `"joins"`: 조인 조건. `[["TB_ORDER.CUST_ID", "TB_CUST.CUST_ID"]]`
+  - `"dynamic": true`: 조건에 따라 문장이 달라지는 SQL (`<if>`, `<foreach>`, `${}`)
 - 파일은 항상 올바른 JSON 배열이어야 한다. 고친 뒤 `node tools/wiki-lint.mjs`로 확인한다.
 
 ### 뼈대(skeleton)와 확정 데이터의 구분
