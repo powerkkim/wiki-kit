@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.sample.claim.ClaimMapper">
+
+  <sql id="fromClaim">
+      FROM TB_CLAIM c
+      JOIN TB_CLAIM_ITEM i ON i.CLAIM_ID = c.CLAIM_ID
+  </sql>
+
+  <select id="selectClaims" resultType="com.sample.claim.Claim">
+    SELECT c.CLAIM_ID, c.TYPE_CD, c.STATUS_CD, i.ITEM_NM
+    <include refid="fromClaim"/>
+     WHERE c.DEL_YN = 'N'
+  </select>
+
+  <select id="selectOne" resultType="com.sample.claim.Claim">
+    SELECT c.CLAIM_ID, c.TYPE_CD, c.STATUS_CD
+      FROM TB_CLAIM c
+     WHERE c.CLAIM_ID = #{id}
+  </select>
+
+  <update id="upsertClaim">
+    MERGE INTO TB_CLAIM t
+    USING (SELECT #{id} AS CLAIM_ID FROM DUAL) s ON (t.CLAIM_ID = s.CLAIM_ID)
+     WHEN MATCHED THEN UPDATE SET t.TYPE_CD = #{typeCd}
+     WHEN NOT MATCHED THEN INSERT (CLAIM_ID, TYPE_CD, STATUS_CD, DEL_YN) VALUES (#{id}, #{typeCd}, 'NEW', 'N')
+  </update>
+
+  <update id="updateStatus">
+    UPDATE TB_CLAIM SET STATUS_CD = #{status} WHERE CLAIM_ID = #{id}
+  </update>
+
+  <insert id="insertHist">
+    INSERT INTO TB_CLAIM_HIST (CLAIM_ID, ACTION_CD, CHG_DT) VALUES (#{id}, #{action}, SYSDATE)
+  </insert>
+
+  <delete id="deleteClaim">
+    DELETE FROM TB_CLAIM WHERE CLAIM_ID = #{id}
+  </delete>
+</mapper>

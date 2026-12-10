@@ -1,4 +1,4 @@
-// wiki-atlas v0.5 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.6 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)

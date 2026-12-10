@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.sample.common.CodeMapper">
+  <select id="selectCodes" resultType="com.sample.common.Code">
+    SELECT CODE, CODE_NM FROM TB_CODE WHERE GROUP_CD = #{group}
+  </select>
+  <select id="countCode" resultType="int">
+    SELECT COUNT(*) FROM TB_CODE WHERE GROUP_CD = #{group} AND CODE = #{code}
+  </select>
+  <select id="selectClaimCount" resultType="int">
+    SELECT COUNT(*) FROM TB_CLAIM
+  </select>
+</mapper>

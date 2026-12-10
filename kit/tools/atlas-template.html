@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.1</title>
+<title>업무 아틀라스 v0.2</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -56,6 +56,11 @@
   .node.cand rect { stroke-dasharray: 4 3; }
   .node.sel rect { stroke-width: 3; }
   .node.root rect { fill: var(--hover); }
+  .node.out rect { fill: var(--bg); stroke-opacity: 0.55; }
+  .node.out text { fill: var(--sub); }
+  .item.out span.n { color: var(--sub); }
+  .tag { font-size: 10px; color: var(--sub); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; flex: none; }
+  .only { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; color: var(--sub); font-size: 12px; }
   .dim { opacity: 0.16; }
   .edge { fill: none; stroke-width: 1.5; }
   .edge.cand { stroke-dasharray: 5 4; }
@@ -85,7 +90,7 @@
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.1</small></h1>
+  <h1>업무 아틀라스<small>v0.2</small></h1>
   <span class="meta" id="meta"></span>
   <div class="legend">
     <span><i style="border-color:var(--call)"></i>호출·열기</span>
@@ -93,12 +98,14 @@
     <span><i style="border-color:var(--write)"></i>변경</span>
     <span><i style="border-color:var(--call)"></i>실선: 확인됨</span>
     <span><i class="dash" style="border-color:var(--call)"></i>점선: 자동 추출 후보</span>
+    <span><span class="tag">밖</span> 담당 범위 밖</span>
   </div>
 </header>
 <main>
   <aside id="left">
     <div class="tabs" id="tabs"></div>
     <input id="q" type="search" placeholder="이름으로 찾기" aria-label="이름으로 찾기">
+    <label class="only" id="onlyWrap"><input type="checkbox" id="only" checked> 담당 범위만 보기</label>
     <div id="list"></div>
   </aside>
   <section id="stage">
@@ -140,21 +147,26 @@ const $ = (id) => document.getElementById(id)
 // 머리말
 const cnt = (t) => D.nodes.filter((n) => n.type === t).length
 const ver = D.edges.filter((e) => e.verified && e.type !== 'grants').length, all = D.edges.filter((e) => e.type !== 'grants').length
-$('meta').textContent = `${TYPES.map(([t, k]) => `${k} ${cnt(t)}`).join(' · ')} · 연결 ${all} (확인됨 ${ver}) · 생성 ${D.generated}`
+const hasOut = D.nodes.some((n) => n.outside)
+const mine = (t) => D.nodes.filter((n) => n.type === t && !n.outside).length
+$('meta').textContent = `${hasOut ? '담당 ' : ''}${TYPES.map(([t, k]) => `${k} ${mine(t)}`).join(' · ')} · 연결 ${all} (확인됨 ${ver}) · 생성 ${D.generated}`
+$('onlyWrap').style.display = hasOut ? '' : 'none'
+$('only').onchange = () => { drawTabs(); drawList() }
+const listed = (n) => !hasOut || !$('only').checked || !n.outside
 
 // ---------- 왼쪽 목록 ----------
 let tab = 'menu', root = null, sel = null
 function drawTabs() {
-  $('tabs').innerHTML = TYPES.filter(([t]) => cnt(t)).map(([t, k]) => `<button data-t="${t}" aria-pressed="${t === tab}">${k} ${cnt(t)}</button>`).join('')
+  $('tabs').innerHTML = TYPES.filter(([t]) => cnt(t)).map(([t, k]) => `<button data-t="${t}" aria-pressed="${t === tab}">${k} ${D.nodes.filter((n) => n.type === t && listed(n)).length}</button>`).join('')
 }
 function drawList() {
   const q = $('q').value.trim().toLowerCase()
-  const rows = D.nodes.filter((n) => n.type === tab && (!q || (label(n) + ' ' + n.id).toLowerCase().includes(q)))
+  const rows = D.nodes.filter((n) => n.type === tab && listed(n) && (!q || (label(n) + ' ' + n.id).toLowerCase().includes(q)))
     .sort((a, b) => label(a).localeCompare(label(b), 'ko'))
   const MAX = 300
   $('list').innerHTML = rows.slice(0, MAX).map((n) => {
     const c = n.type === 'table' ? [...anc(n.id)].filter((x) => byId.get(x).type === 'menu').length + ' 메뉴' : n.type === 'menu' ? [...desc(n.id)].filter((x) => byId.get(x).type === 'table').length + ' 테이블' : ''
-    return `<button class="item${n.id === root ? ' on' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${n.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span><span class="c">${c}</span></button>`
+    return `<button class="item${n.id === root ? ' on' : ''}${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${n.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${c}</span></button>`
   }).join('') + (rows.length > MAX ? `<div class="more">${rows.length - MAX}개 더 있다. 이름으로 좁힌다.</div>` : '') + (rows.length ? '' : '<div class="more">없음</div>')
 }
 $('tabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; drawTabs(); drawList() } }
@@ -203,11 +215,11 @@ function draw() {
     let d
     if (a.x === b.x) { const x0 = a.x, y1 = a.y + H / 2, y2 = b.y + H / 2; d = `M${x0},${y1} C${x0 - 34},${y1} ${x0 - 34},${y2} ${x0},${y2}` } // 같은 열: 왼쪽으로 도는 선
     else { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}` }
-    eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)} · ${esc(e.source)}</title></path>`
+    eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${e.indirect ? ' (스토어·컴포저블 경유)' : ''} · ${esc(e.source)}</title></path>`
   }
   for (const [x, p] of pos) {
     const n = byId.get(x)
-    nh += `<g class="node${n.verified ? '' : ' cand'}${x === root ? ' root' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n)))}</text><title>${esc(n.id)}</title></g>`
+    nh += `<g class="node${n.verified ? '' : ' cand'}${x === root ? ' root' : ''}${n.outside ? ' out' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n)))}</text><title>${esc(n.id)}</title></g>`
   }
   $('edges').innerHTML = eh; $('nodes').innerHTML = nh
   $('hint').style.display = 'none'
@@ -264,11 +276,11 @@ window.addEventListener('resize', fit)
 function rel(title, edges, key) {
   if (!edges.length) return ''
   const kind = { opens: '열기', calls: '호출', reads: '조회', writes: '변경' }
-  return `<h3>${title} (${edges.length})</h3><div class="rel">` + edges.map((e) => { const n = byId.get(e[key]); return `<button class="item" data-id="${esc(n.id)}"><span class="dot${e.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span><span class="c">${kind[e.type] || e.type}</span></button>` }).join('') + '</div>'
+  return `<h3>${title} (${edges.length})</h3><div class="rel">` + edges.map((e) => { const n = byId.get(e[key]); return `<button class="item" data-id="${esc(n.id)}"><span class="dot${e.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span><span class="c">${kind[e.type] || e.type}${e.indirect ? ' · 간접' : ''}</span></button>` }).join('') + '</div>'
 }
 function detail(id) {
   const n = byId.get(id); if (!n) return
-  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '자동 추출 후보'}</span></div><h2>${esc(label(n))}</h2>`
+  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '자동 추출 후보'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}</div><h2>${esc(label(n))}</h2>`
   if (n.route) h += `<div class="empty">화면 주소 ${esc(n.route)}</div>`
   h += `<h3>출처</h3><code>${esc(n.source)}</code>`
   if (n.page) h += `<h3>위키 페이지</h3><a href="${esc(n.page)}">${esc(n.page)}</a>`
@@ -289,7 +301,7 @@ $('right').onclick = (e) => { const b = e.target.closest('.item'); if (b) focus(
 
 // ---------- 메뉴×테이블 표 ----------
 function matrix() {
-  const menus = D.nodes.filter((n) => n.type === 'menu').sort((a, b) => label(a).localeCompare(label(b), 'ko'))
+  const menus = D.nodes.filter((n) => n.type === 'menu' && listed(n)).sort((a, b) => label(a).localeCompare(label(b), 'ko'))
   const use = new Map() // 메뉴 -> 테이블 -> R/W
   const tset = new Map()
   for (const m of menus) {
@@ -309,7 +321,7 @@ $('bMatrix').onclick = () => { const on = $('matrix').style.display !== 'block';
 $('matrix').onclick = (e) => { const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
 
 drawTabs(); drawList()
-const first = D.nodes.filter((n) => n.type === 'menu').sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0]
+const first = D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0]
 if (first) focus(first.id)
 </script>
 </body>
