@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.sample.menu.MenuMapper">
+  <select id="selectMenusByRole" resultType="com.sample.menu.Menu">
+    SELECT m.MENU_ID, m.MENU_NM, m.UP_MENU_ID, m.MENU_URL,
+           rm.CAN_READ, rm.CAN_WRITE, rm.CAN_DELETE
+      FROM TB_MENU m
+      JOIN TB_ROLE_MENU rm ON rm.MENU_ID = m.MENU_ID
+     WHERE rm.ROLE_CD = #{roleCd}
+       AND rm.CAN_READ = 'Y'
+     ORDER BY m.SORT_NO
+  </select>
+</mapper>

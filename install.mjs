@@ -1,0 +1,42 @@
+// wiki-kit 설치 — kit/ 폴더의 내용을 위키 폴더에 복사한다 (외부 패키지 없음)
+// 실행:  node install.mjs <위키 폴더>
+// 이미 있는 위키 내용(페이지, 목차, 기록, 설정, 데이터)은 건드리지 않는다.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const kit = path.join(here, 'kit')
+const target = process.argv[2] && path.resolve(process.argv[2])
+if (!target) { console.error('사용법: node install.mjs <위키 폴더>'); process.exit(2) }
+if ((target + path.sep).startsWith(here + path.sep)) {
+  console.error('위키 폴더는 wiki-kit 저장소 밖에 만든다. (회사 내용이 저장소 폴더에 섞이지 않게)')
+  process.exit(2)
+}
+
+// 이미 있으면 그대로 두는 파일 (위키 내용이 담기는 파일)
+const KEEP = new Set(['index.md', 'log.md', 'data/nodes.json', 'data/edges.json'])
+const result = { 새로: [], 덮어씀: [], 그대로: [] }
+function copy(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const from = path.join(dir, e.name)
+    if (e.isDirectory()) { copy(from); continue }
+    const rel = path.relative(kit, from).split(path.sep).join('/')
+    const to = path.join(target, rel)
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    if (fs.existsSync(to)) {
+      if (KEEP.has(rel)) { result.그대로.push(rel); continue }
+      if (fs.readFileSync(to).equals(fs.readFileSync(from))) continue
+      result.덮어씀.push(rel)
+    } else result.새로.push(rel)
+    fs.copyFileSync(from, to)
+  }
+}
+copy(kit)
+for (const d of ['menus', 'tables', 'roles', 'data/raw']) fs.mkdirSync(path.join(target, d), { recursive: true })
+
+const version = fs.readFileSync(path.join(kit, 'CLAUDE.md'), 'utf8').match(/키트 버전:\s*(.+)/)?.[1] ?? '?'
+console.log(`== wiki-kit ${version} 설치 ==`)
+console.log(`위키 폴더: ${target}`)
+for (const [k, v] of Object.entries(result)) console.log(`${k} ${v.length}개${v.length ? ': ' + v.join(', ') : ''}`)
+console.log('\n다음: VS Code에서 위키 폴더를 열고 소스 폴더를 작업 영역에 추가한 뒤, Claude Code에서 /wiki-diagnose 를 실행한다.')

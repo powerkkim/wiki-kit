@@ -1,0 +1,8 @@
+# 위키 내용과 고유 설정은 이 저장소에 두지 않는다
+config.local.md
+report/
+*.local
+*.local.*
+denylist*
+node_modules/
+.DS_Store

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.sample.customer.CustomerMapper">
+  <select id="selectCustomers" resultType="map">
+    SELECT c.CUST_ID, c.CUST_NM,
+           (SELECT COUNT(*) FROM TB_ORDER o WHERE o.CUST_ID = c.CUST_ID) AS ORDER_CNT
+      FROM SALES.TB_CUSTOMER c
+      LEFT JOIN ${gradeTable} g ON g.GRADE_CD = c.GRADE_CD
+     ORDER BY c.CUST_NM
+  </select>
+  <delete id="deleteCustomer">
+    DELETE FROM TB_CUSTOMER WHERE CUST_ID = #{custId}
+  </delete>
+</mapper>

@@ -1,0 +1,9 @@
+<project>
+  <parent><artifactId>spring-boot-starter-parent</artifactId><version>3.2.5</version></parent>
+  <dependencies>
+    <dependency><artifactId>spring-boot-starter-web</artifactId></dependency>
+    <dependency><artifactId>spring-boot-starter-security</artifactId></dependency>
+    <dependency><artifactId>mybatis-spring-boot-starter</artifactId><version>3.0.3</version></dependency>
+    <dependency><artifactId>ojdbc11</artifactId></dependency>
+  </dependencies>
+</project>

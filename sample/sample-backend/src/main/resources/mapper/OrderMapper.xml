@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.sample.order.OrderMapper">
+
+  <select id="selectOrders" resultType="com.sample.order.Order">
+    SELECT o.ORDER_ID, o.ORDER_DT, o.QTY, o.STATUS_CD, c.CUST_NM
+      FROM TB_ORDER o
+      JOIN TB_CUSTOMER c ON c.CUST_ID = o.CUST_ID
+     WHERE o.DEL_YN = 'N'
+    <if test="custNm != null and custNm != ''">
+       AND c.CUST_NM LIKE '%' || #{custNm} || '%'
+    </if>
+    <if test="statusCd != null">
+       AND o.STATUS_CD = #{statusCd}
+    </if>
+     ORDER BY o.ORDER_DT DESC
+  </select>
+
+  <update id="mergeOrder">
+    MERGE INTO TB_ORDER t
+    USING (SELECT #{orderId} AS ORDER_ID FROM DUAL) s
+       ON (t.ORDER_ID = s.ORDER_ID)
+     WHEN MATCHED THEN UPDATE SET t.QTY = #{qty}, t.STATUS_CD = #{statusCd}
+     WHEN NOT MATCHED THEN INSERT (ORDER_ID, CUST_ID, QTY, STATUS_CD, DEL_YN)
+          VALUES (#{orderId}, #{custId}, #{qty}, 'NEW', 'N')
+  </update>
+
+  <insert id="insertOrderHist">
+    INSERT INTO TB_ORDER_HIST (ORDER_ID, QTY, STATUS_CD, CHG_DT)
+    VALUES (#{orderId}, #{qty}, #{statusCd}, SYSDATE)
+  </insert>
+
+  <update id="updateOrderDeleted">
+    UPDATE TB_ORDER SET DEL_YN = 'Y' WHERE ORDER_ID = #{orderId}
+  </update>
+</mapper>
