@@ -14,6 +14,18 @@ if ((target + path.sep).startsWith(here + path.sep)) {
   process.exit(2)
 }
 
+// 소스 프로젝트 폴더에는 설치하지 않는다 (실수로 프로젝트 폴더를 지정하는 것을 막는다)
+const PROJECT_MARKS = ['package.json', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', '.git', 'src', 'node_modules']
+for (let dir = target; ; dir = path.dirname(dir)) {
+  const found = PROJECT_MARKS.filter((m) => fs.existsSync(path.join(dir, m)))
+  if (found.length) {
+    console.error(`설치하지 않았다. ${dir} 는 소스 프로젝트로 보인다 (${found.join(', ')} 이 있다).`)
+    console.error('위키 폴더는 소스 프로젝트의 바깥에 만든다. 프로젝트 폴더 안에는 아무것도 만들지 않는다.')
+    process.exit(2)
+  }
+  if (path.dirname(dir) === dir) break
+}
+
 // 이미 있으면 그대로 두는 파일 (위키 내용이 담기는 파일)
 const KEEP = new Set(['index.md', 'log.md', 'data/nodes.json', 'data/edges.json'])
 const result = { 새로: [], 덮어씀: [], 그대로: [] }
