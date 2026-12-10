@@ -9,7 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const kit = path.join(here, 'kit')
 const target = process.argv[2] && path.resolve(process.argv[2])
 if (!target) { console.error('사용법: node install.mjs <위키 폴더>'); process.exit(2) }
-if ((target + path.sep).startsWith(here + path.sep)) {
+const low = (p) => (process.platform === 'win32' ? p.toLowerCase() : p)
+if (low(target + path.sep).startsWith(low(here + path.sep))) {
   console.error('위키 폴더는 wiki-kit 저장소 밖에 만든다. (회사 내용이 저장소 폴더에 섞이지 않게)')
   process.exit(2)
 }
@@ -52,4 +53,5 @@ const version = fs.readFileSync(path.join(kit, 'CLAUDE.md'), 'utf8').match(/키�
 console.log(`== wiki-kit ${version} 설치 ==`)
 console.log(`위키 폴더: ${target}`)
 for (const [k, v] of Object.entries(result)) console.log(`${k} ${v.length}개${v.length ? ': ' + v.join(', ') : ''}`)
-console.log('\n다음: VS Code에서 위키 폴더를 열고 소스 폴더를 작업 영역에 추가한 뒤, Claude Code에서 /wiki-diagnose 를 실행한다.')
+console.log('\n다음: 위키 폴더에서  node tools/wiki-setup.mjs  로 설정 화면을 열어 소스 위치와 담당 범위를 정한다.')
+console.log('      (위키 폴더의 setup.html 을 더블클릭하면 안내만 볼 수 있다. VS Code로는 위키 폴더만 연다.)')

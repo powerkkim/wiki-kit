@@ -1,4 +1,4 @@
-// wiki-context v0.7 — 메뉴 하나와 관련된 소스 파일만 위키 폴더로 가져온다 (외부 패키지 없음)
+// wiki-context v0.8 — 메뉴 하나와 관련된 소스 파일만 위키 폴더로 가져온다 (외부 패키지 없음)
 // AI는 프로젝트 폴더에 접근하지 않는다. 이 도구가 필요한 파일의 사본을 만들어 주고, AI는 사본만 읽는다.
 //
 // 실행: 위키 폴더에서
@@ -101,7 +101,8 @@ for (const r of fileRefs) { const x = copyOne(r, dir); if (x.error) failed.push(
 // ---------- 안내 파일 ----------
 const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
 const label = (id) => { const n = byId.get(id); return `${id}${n?.outside ? ' (담당 밖)' : ''}` }
-const today = new Date().toISOString().slice(0, 10)
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
+const today = localDate()
 fs.mkdirSync(dir, { recursive: true })
 fs.writeFileSync(path.join(dir, 'README.md'), `# 작업용 소스 사본 — ${start.name}
 

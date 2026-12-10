@@ -1,6 +1,6 @@
 # 프로젝트 고유 설정 (예시)
 
-이 파일은 예시다. `/wiki-diagnose`가 `config.local.md`를 만든다.
+이 파일은 예시다. 설정 화면(`node tools/wiki-setup.mjs`) 또는 `/wiki-diagnose`가 `config.local.md`를 만든다.
 `config.local.md`는 이 컴퓨터 밖으로 내보내지 않는다.
 
 ## 소스 위치

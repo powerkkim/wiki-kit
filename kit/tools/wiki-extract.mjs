@@ -1,4 +1,4 @@
-// wiki-extract v0.7 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.8 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
@@ -606,7 +606,8 @@ const unroutedScreens = sc.filter((n) => !routed.has(n.id))
 const orphanApi = ap.filter((n) => !E.some((e) => e.to === n.id))
 const orphanSql = sq.filter((n) => !E.some((e) => e.to === n.id))
 const mineOnly = (arr) => [...new Set(arr.filter((x) => !x.file || inScope(x.file)).map((x) => x.text))]
-const today = new Date().toISOString().slice(0, 10)
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
+const today = localDate()
 const secs = ((Date.now() - t0) / 1000).toFixed(1)
 const rows = myMenus.map((m) => {
   const r = reach(m), c = (t) => r.filter((n) => n.type === t).length

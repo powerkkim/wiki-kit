@@ -1,4 +1,4 @@
-// wiki-atlas v0.7 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.8 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)
@@ -36,7 +36,8 @@ const addPage = (p) => { const f = path.join(root, p); if (fs.existsSync(f) && f
 addPage('index.md')
 for (const dir of ['menus', 'tables', 'roles']) if (fs.existsSync(path.join(root, dir))) for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith('.md')) addPage(`${dir}/${f}`)
 for (const e of edges.values()) delete e.files // 화면에서는 쓰지 않는다
-const data = { generated: new Date().toISOString().slice(0, 10), nodes: [...nodes.values()], edges: [...edges.values()], pages }
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
+const data = { generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages }
 const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8')
 if (!tpl.includes('/*__DATA__*/')) { console.error('atlas-template.html 에 데이터 자리가 없다.'); process.exit(1) }
 // </script> 로 끊기지 않게 < 를 바꿔 넣는다

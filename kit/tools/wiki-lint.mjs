@@ -1,4 +1,4 @@
-// wiki-lint v0.7 — 위키 형식 점검 (외부 패키지 없음)
+// wiki-lint v0.8 — 위키 형식 점검 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-lint.mjs
 // 읽기만 한다. 아무 파일도 고치지 않는다.
 import fs from 'node:fs'
@@ -27,7 +27,8 @@ if (exists('config.local.md')) {
 
 // 2. 출처 검사:  별칭:경로:줄
 const lineCount = {}
-const mtime = {} // 출처 파일의 수정일 (YYYY-MM-DD)
+const mtime = {} // 출처 파일의 수정일 (YYYY-MM-DD, 이 컴퓨터의 날짜)
+const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const stale = new Map() // 페이지 -> 작성 뒤에 바뀐 출처 파일들
 function checkSource(where, src) {
   if (String(src).startsWith('data/raw/')) {
@@ -42,7 +43,7 @@ function checkSource(where, src) {
   if (!fs.existsSync(full)) return err(where, `출처 파일이 없다 → ${src}`)
   lineCount[full] ??= fs.readFileSync(full, 'utf8').split('\n').length
   if (Number(line) < 1 || Number(line) > lineCount[full]) err(where, `줄 번호가 파일 범위를 벗어난다 → ${src}`)
-  mtime[`${alias}:${rel}`] ??= fs.statSync(full).mtime.toISOString().slice(0, 10)
+  mtime[`${alias}:${rel}`] ??= localDate(fs.statSync(full).mtime)
   return `${alias}:${rel}`
 }
 

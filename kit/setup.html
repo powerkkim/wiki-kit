@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wiki-kit 설정 v0.8</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
+    --accent: #1f7a8c; --ok: #2f7d4f; --warn: #a8690a; --bad: #c2372d; --code: #f0eee8;
+  }
+  :root[data-theme="dark"] { --bg: #16181c; --panel: #1e2126; --line: #33373e; --ink: #e6e8eb; --sub: #9aa0a8; --hover: #282c33; --accent: #5bbccf; --ok: #6cc08c; --warn: #e0b055; --bad: #f0786f; --code: #14161a; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #16181c; --panel: #1e2126; --line: #33373e; --ink: #e6e8eb; --sub: #9aa0a8; --hover: #282c33; --accent: #5bbccf; --ok: #6cc08c; --warn: #e0b055; --bad: #f0786f; --code: #14161a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 9px 18px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  header h1 small { font-weight: 500; color: var(--sub); margin-left: 6px; font-size: 12px; }
+  .pill { font-size: 12px; padding: 2px 9px; border-radius: 10px; border: 1px solid var(--line); color: var(--sub); }
+  .pill.live { color: var(--ok); border-color: var(--ok); }
+  .grow { flex: 1; }
+  main { max-width: 980px; margin: 0 auto; padding: 18px 18px 80px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; }
+  section h2 { font-size: 16px; margin: 0 0 4px; display: flex; align-items: center; gap: 9px; }
+  section h2 .n { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 13px; display: inline-grid; place-items: center; flex: none; }
+  .lead { color: var(--sub); margin: 0 0 12px; }
+  .note { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+  .note b { color: var(--accent); }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; overflow: auto; font: 12.5px/1.5 ui-monospace, Consolas, "D2Coding", monospace; white-space: pre-wrap; word-break: break-all; }
+  code { font: 12.5px ui-monospace, Consolas, "D2Coding", monospace; background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--hover); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .btn.main { background: var(--ink); color: var(--panel); border-color: var(--ink); font-weight: 600; }
+  .btn.main:hover:not(:disabled) { opacity: 0.88; background: var(--ink); }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+  input[type="text"], select, textarea { border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; background: var(--bg); min-width: 0; }
+  input[type="text"]:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  textarea { width: 100%; min-height: 84px; resize: vertical; }
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .row .w-alias { width: 72px; font-weight: 600; } .row .w-kind { width: 118px; } .row .w-path { flex: 1; font-family: ui-monospace, Consolas, "D2Coding", monospace; font-size: 13px; }
+  .heads { display: flex; gap: 6px; color: var(--sub); font-size: 12px; margin-top: 10px; }
+  .heads span:nth-child(1) { width: 72px; } .heads span:nth-child(2) { width: 118px; }
+  .st { font-size: 12px; min-height: 17px; padding-left: 4px; color: var(--sub); }
+  .st.ok { color: var(--ok); } .st.warn { color: var(--warn); } .st.bad { color: var(--bad); }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .choice { display: flex; gap: 18px; margin: 6px 0 2px; flex-wrap: wrap; }
+  .tree { font: 13px/1.6 ui-monospace, Consolas, "D2Coding", monospace; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; white-space: pre; overflow: auto; }
+  .tree i { color: var(--sub); font-style: normal; }
+  .steps { margin: 6px 0; padding-left: 20px; } .steps li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--sub); font-weight: 600; font-size: 12px; }
+  .sum { display: grid; gap: 4px; margin: 8px 0; } .sum div { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 13px; }
+  .hide { display: none !important; }
+  .err { color: var(--bad); }
+  #modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+  #modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(720px, 100%); max-height: 86vh; display: flex; flex-direction: column; }
+  #modal .top { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+  #modal .top h3 { margin: 0 0 8px; font-size: 15px; }
+  #modal .cur { font: 12.5px ui-monospace, Consolas, "D2Coding", monospace; word-break: break-all; color: var(--accent); margin-top: 6px; }
+  #modal .dirs { overflow: auto; padding: 6px 8px; flex: 1; min-height: 160px; }
+  #modal .dir { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-family: ui-monospace, Consolas, "D2Coding", monospace; font-size: 13px; }
+  #modal .dir:hover { background: var(--hover); }
+  #modal .dir .tag { font: 11px system-ui, sans-serif; color: var(--ok); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
+  #modal .foot { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  .foundlist label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font: 13px ui-monospace, Consolas, "D2Coding", monospace; }
+  footer { color: var(--sub); font-size: 12px; text-align: center; padding: 0 18px 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>wiki-kit 설정<small>v0.8 · 2026-12-11</small></h1>
+  <span class="pill" id="mode"></span>
+  <span class="grow"></span>
+  <button class="btn small" id="bTheme">밝게/어둡게</button>
+  <button class="btn small hide" id="bStop" title="이 컴퓨터에서 열려 있는 설정 화면(서버)을 끝낸다">설정 화면 끝내기</button>
+</header>
+<main id="main">
+  <section id="banner" class="hide"></section>
+
+  <section>
+    <h2>한눈에 보기</h2>
+    <p class="lead">진행 중인 프로젝트는 그대로 둔다. 위키는 프로젝트 <b>바깥</b>에 만들고, 프로젝트는 경로로만 알려준다.</p>
+<div class="tree">d:\work\               <i>← 진행 중인 프로젝트. 아무것도 만들지 않는다</i>
+├─ front\
+└─ backend\
+d:\work_wiki\          <i>← 새로 만드는 폴더 (이름과 위치는 자유)</i>
+├─ wiki-kit\          <i>← 내려받은 키트 (설치 원본)</i>
+└─ wiki\              <i>← 위키 폴더. 결과물이 여기에만 쌓인다. VS Code로는 이 폴더만 연다</i></div>
+    <ol class="steps">
+      <li>위키 폴더를 정하고 키트를 설치한다.</li>
+      <li>프로젝트의 최상위 폴더를 알려준다. <b>소스 위치</b></li>
+      <li>그중 내가 맡은 부분을 알려준다. <b>담당 범위</b></li>
+      <li>실행한다. 도구가 프로젝트를 읽기만 해서 연결을 뽑고 그림(<code>atlas.html</code>)을 만든다.</li>
+    </ol>
+  </section>
+
+  <section id="s1">
+    <h2><span class="n">1</span>위키 폴더</h2>
+    <div id="s1body"></div>
+  </section>
+
+  <section id="s2">
+    <h2><span class="n">2</span>소스 위치</h2>
+    <p class="lead">프로젝트의 <b>최상위 폴더</b>를 넣는다. 담당 폴더가 아니라 <code>package.json</code>이나 <code>pom.xml</code>이 있는 폴더다. 그래야 공통 모듈과 라우터까지 따라간다. 도구는 이 폴더를 읽기만 한다.</p>
+    <div class="heads"><span>별칭</span><span>구분</span><span>경로</span></div>
+    <div id="srcRows"></div>
+    <div class="bar"><button class="btn small" data-act="add-src">+ 소스 위치 추가</button><span class="st">프론트와 백엔드가 한 폴더에 있으면 한 줄만 남기고 지운다. 백엔드가 여러 곳이면 BE2처럼 늘린다.</span></div>
+  </section>
+
+  <section id="s3">
+    <h2><span class="n">3</span>담당 범위</h2>
+    <p class="lead">전체 소스 중 내가 정리할 폴더다. 위키와 그림에는 이 범위의 메뉴·화면·컴포넌트만 나오고, 공통 컴포넌트는 건너뛴다.</p>
+    <div class="choice">
+      <label><input type="radio" name="partial" value="1" checked> 전체 소스 중 일부 모듈만 담당한다</label>
+      <label><input type="radio" name="partial" value="0"> 전체가 담당이다</label>
+    </div>
+    <div id="scopeBox">
+      <div class="note" id="finder">
+        <b>모듈 이름으로 찾기</b> — 폴더 이름을 넣으면 소스 위치 안에서 같은 이름의 폴더를 찾아 준다. (화면 폴더, 백엔드 패키지, mapper 폴더가 보통 같은 이름이다)
+        <div class="row"><input type="text" id="findName" class="w-path" placeholder="모듈 폴더 이름 (예: moduleA)" spellcheck="false"><label style="white-space:nowrap"><input type="checkbox" id="findContains"> 이름에 포함된 것도</label><button class="btn" data-act="find">찾기</button></div>
+        <div id="findOut"></div>
+      </div>
+      <div class="heads"><span>별칭</span><span style="width:auto">소스 위치 안에서의 경로</span></div>
+      <div id="scopeRows"></div>
+      <div class="bar"><button class="btn small" data-act="add-scope">+ 담당 폴더 추가</button><span class="st">보통 프론트 화면 폴더 1곳, 백엔드 패키지 1곳, SQL(mapper) 폴더 1곳이다.</span></div>
+    </div>
+  </section>
+
+  <section id="s4">
+    <h2><span class="n">4</span>금지어 <span class="pill">선택</span></h2>
+    <p class="lead">밖으로 내보내는 파일(개선 보고)에 섞이면 안 되는 단어다. 회사명, 시스템명, 업무 약어, 테이블 접두어를 한 줄에 하나씩 넣는다. 이 단어들은 이 컴퓨터의 설정 파일에만 저장된다.</p>
+    <textarea id="words" placeholder="한 줄에 하나씩" spellcheck="false"></textarea>
+  </section>
+
+  <section id="s5">
+    <h2><span class="n">5</span><span id="s5title">저장하고 실행</span></h2>
+    <div id="s5body"></div>
+  </section>
+
+  <section id="s6">
+    <h2><span class="n">6</span>다음: VS Code에서</h2>
+    <ol class="steps">
+      <li>VS Code <b>새 창</b>에서 <b>위키 폴더만</b> 연다. 프로젝트 폴더는 열지 않고 작업 영역에 추가하지도 않는다. 개발하던 창은 그대로 둔다.</li>
+      <li>Claude Code 창에 <code>/wiki-diagnose</code>를 처음 한 번 실행한다. 여기서 정한 경로는 다시 묻지 않는다. 추출 결과를 읽어 나머지 설정을 채우고, 먼저 정리하기 좋은 메뉴를 추천한다.</li>
+      <li><code>/wiki-menu 메뉴이름</code>을 넣으면 그 메뉴의 위키 페이지를 만든다. 도구가 관련 소스의 사본을 위키 폴더로 가져오고, AI는 그 사본만 읽는다.</li>
+      <li>명령이 인식되지 않으면 <code>.claude/skills/wiki-menu/SKILL.md 대로 메뉴이름을 정리해줘</code>라고 넣는다.</li>
+      <li>플러그인이 위키 폴더 밖의 파일을 열겠다고 물으면 거절한다.</li>
+      <li>페이지를 만든 뒤 그림을 다시 만들면 확인된 연결이 실선으로 바뀐다.</li>
+    </ol>
+    <div id="menus"></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+
+<div id="modal"><div class="box">
+  <div class="top"><h3 id="mTitle"></h3>
+    <div class="row" id="mGoRow" style="margin-top:0"><input type="text" id="mPath" class="w-path" placeholder="경로를 붙여 넣고 이동" spellcheck="false"><button class="btn" data-act="m-go">이동</button></div>
+    <div class="bar" id="mShort" style="margin-top:8px"></div>
+    <div class="cur" id="mCur"></div><div class="st" id="mInfo"></div>
+  </div>
+  <div class="dirs" id="mDirs"></div>
+  <div class="foot"><button class="btn main" data-act="m-pick" id="mPick">이 폴더 선택</button><span class="grow"></span><button class="btn" data-act="m-close">닫기</button></div>
+</div></div>
+
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const TOKEN = new URLSearchParams(location.search).get('t')
+const LIVE = location.protocol === 'http:' && !!TOKEN
+const S = {
+  st: null, kitDir: 'd:\\work_wiki\\wiki-kit', wikiDir: 'd:\\work_wiki\\wiki',
+  sources: [{ alias: 'FE', kind: '프론트엔드', path: '' }, { alias: 'BE', kind: '백엔드', path: '' }],
+  partial: true, scope: [], words: '', chk: null, found: [], result: null, busy: false, log: '',
+}
+
+// ---------- 공통 ----------
+try { const t = localStorage.getItem('setup-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
+$('bTheme').onclick = () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const next = cur === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = next
+  try { localStorage.setItem('setup-theme', next) } catch (e) {}
+}
+async function api(name, body = {}) {
+  let r
+  try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wiki-Token': TOKEN }, body: JSON.stringify(body) }) }
+  catch (e) { throw new Error('설정 화면이 끝나 있어 연결되지 않는다. 터미널에서 다시 실행한다 (node setup.mjs 또는 node tools/wiki-setup.mjs)') }
+  const j = await r.json().catch(() => ({ error: '응답을 읽지 못했다' }))
+  if (!r.ok) throw new Error(j.error || ('오류 ' + r.status))
+  return j
+}
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text) }
+  catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy') } catch (e2) {} t.remove() }
+  if (btn) { const old = btn.textContent; btn.textContent = '복사됨'; setTimeout(() => { btn.textContent = old }, 1200) }
+}
+const cmd = (text) => `<pre>${esc(text)}</pre><div class="bar" style="margin-top:0"><button class="btn small" data-copy="${esc(text)}">복사</button></div>`
+const quote = (p) => (/\s/.test(p) ? `"${p}"` : p)
+const joinPath = (dir, name) => dir.trim().replace(/[\\/]+$/, '') + (/\\|^[a-zA-Z]:/.test(dir) ? '\\' : '/') + name
+const cdTo = (dir) => { const d = dir.trim().match(/^[a-zA-Z]:/); return (d ? d[0] + '\n' : '') + 'cd ' + quote(dir.trim()) } // 드라이브가 다르면 먼저 드라이브를 바꾼다
+const relPath = (p) => String(p).trim().replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, '')
+const aliasesOf = () => [...new Set(S.sources.map((s) => s.alias).filter(Boolean))]
+const payload = () => ({ sources: S.sources, scope: S.partial ? S.scope : [], partial: S.partial, words: S.words })
+const wordList = () => [...new Set(S.words.split(/[\n,]/).map((w) => w.trim()).filter((w) => w.length >= 2 && !/^없음/.test(w)))]
+
+// ---------- 설정 파일 내용 (안내 모드에서 내려받는 것) ----------
+function configText() {
+  const src = S.sources.map((s) => `| ${s.alias} | ${s.kind || '-'} | ${s.path} |`).join('\n')
+  const sc = S.partial && S.scope.length
+    ? `전체 소스 중 내가 정리할 부분이다. 경로는 위 "소스 위치"의 경로를 기준으로 한 상대 경로다.\n\n| 별칭 | 포함 경로 |\n|---|---|\n${S.scope.map((s) => `| ${s.alias} | ${relPath(s.path)} |`).join('\n')}`
+    : '비워 두었다. "소스 위치" 전체가 담당 범위다.\n\n| 별칭 | 포함 경로 |\n|---|---|'
+  const w = wordList()
+  return `# 프로젝트 고유 설정\n\n이 파일은 이 컴퓨터 밖으로 내보내지 않는다.\n\n## 소스 위치\n\n프로젝트의 최상위 폴더다. 여기에 경로로만 적는다. VS Code로 열거나 작업 영역에 추가하지 않는다.\n\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n${src}\n\n## 담당 범위\n\n${sc}\n\n## 금지어 (키트에 섞이면 안 되는 단어)\n\n${(w.length ? w : ['없음']).map((x) => `- ${x}`).join('\n')}\n`
+}
+
+// ---------- 1. 위키 폴더 ----------
+function drawWiki() {
+  const st = S.st
+  if (!LIVE) {
+    $('s1body').innerHTML = `<p class="lead">키트를 내려받은 폴더와, 위키로 쓸 새 폴더를 넣으면 실행할 명령을 만들어 준다. 위키 폴더는 프로젝트 바깥이어야 한다.</p>
+      <div class="heads"><span style="width:118px">구분</span><span>경로</span></div>
+      <div class="row"><span style="width:118px">키트 폴더</span><input type="text" class="w-path" id="kitDir" value="${esc(S.kitDir)}" spellcheck="false"></div>
+      <div class="row"><span style="width:118px">위키 폴더</span><input type="text" class="w-path" id="wikiDir" value="${esc(S.wikiDir)}" spellcheck="false"></div>
+      <p style="margin:12px 0 0">터미널에서 실행한다. 위키 폴더는 이 명령이 만든다.</p><div id="installCmd"></div>`
+    $('kitDir').oninput = (e) => { S.kitDir = e.target.value; drawStatic() }
+    $('wikiDir').oninput = (e) => { S.wikiDir = e.target.value; drawStatic() }
+    return
+  }
+  const state = st.installed ? `<span class="st ok">설치되어 있다 (${esc(st.installedVersion || '버전 모름')})</span>` : '<span class="st warn">아직 설치 전이다</span>'
+  const newer = st.installed && st.canInstall && st.kitVersion && st.installedVersion !== st.kitVersion
+  $('s1body').innerHTML = `<p class="lead">위키와 그림, 설정이 쌓이는 폴더다. 프로젝트 바깥이어야 한다. 프로젝트 폴더나 그 안쪽을 넣으면 설치를 거부한다.</p>
+    <div class="row"><input type="text" class="w-path" id="wikiDir" value="${esc(st.wikiDir)}" ${st.canInstall ? '' : 'disabled'} spellcheck="false">
+      ${st.canInstall ? '<button class="btn" data-act="browse-wiki">찾아보기</button><button class="btn" data-act="set-wiki">이 위치로 정하기</button>' : ''}</div>
+    <div class="bar">${state}
+      ${st.canInstall ? `<button class="btn ${st.installed && !newer ? '' : 'main'}" data-act="install">${st.installed ? (newer ? `키트 갱신 (${esc(st.kitVersion)})` : '키트 다시 설치') : '여기에 설치'}</button>` : ''}
+      ${st.canInstall ? '' : '<span class="st">위키 폴더에서 열었다. 폴더를 바꾸려면 키트 폴더에서 <code>node setup.mjs</code>로 연다.</span>'}</div>
+    <div id="installOut"></div>`
+}
+
+// ---------- 2. 소스 위치 ----------
+function drawSources() {
+  $('srcRows').innerHTML = S.sources.map((s, i) => `<div class="row" data-i="${i}">
+      <input type="text" class="w-alias" data-f="alias" value="${esc(s.alias)}" aria-label="별칭" spellcheck="false" maxlength="10">
+      <input type="text" class="w-kind" data-f="kind" value="${esc(s.kind)}" aria-label="구분">
+      <input type="text" class="w-path" data-f="path" value="${esc(s.path)}" placeholder="예: d:\\work\\${i ? 'backend' : 'front'}" aria-label="경로" spellcheck="false">
+      ${LIVE ? `<button class="btn" data-act="browse-src" data-i="${i}">찾아보기</button>` : ''}
+      <button class="btn small" data-act="del-src" data-i="${i}" title="이 줄을 지운다">지우기</button>
+    </div><div class="st" id="ss-${i}"></div>`).join('')
+  paint()
+}
+$('srcRows').addEventListener('input', (e) => {
+  const row = e.target.closest('.row'); if (!row || !e.target.dataset.f) return
+  if (e.target.dataset.f === 'alias') e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  S.sources[+row.dataset.i][e.target.dataset.f] = e.target.value.trim()
+  changed()
+})
+$('srcRows').addEventListener('change', (e) => { if (e.target.dataset.f === 'alias') drawScope() })
+
+// ---------- 3. 담당 범위 ----------
+function drawScope() {
+  const al = aliasesOf()
+  $('scopeBox').classList.toggle('hide', !S.partial)
+  $('finder').classList.toggle('hide', !LIVE)
+  $('scopeRows').innerHTML = S.scope.map((s, i) => `<div class="row" data-i="${i}">
+      <select class="w-alias" data-f="alias" aria-label="별칭">${[...new Set([...al, s.alias])].map((a) => `<option${a === s.alias ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      <input type="text" class="w-path" data-f="path" value="${esc(s.path)}" placeholder="예: src/modules/moduleA" aria-label="경로" spellcheck="false">
+      ${LIVE ? `<button class="btn" data-act="browse-scope" data-i="${i}">찾아보기</button>` : ''}
+      <button class="btn small" data-act="del-scope" data-i="${i}" title="이 줄을 지운다">지우기</button>
+    </div><div class="st" id="cs-${i}"></div>`).join('') || '<div class="st">아직 없다. 위에서 이름으로 찾거나 아래 버튼으로 추가한다.</div>'
+  paint()
+}
+$('scopeRows').addEventListener('input', (e) => { const row = e.target.closest('.row'); if (!row || !e.target.dataset.f) return; S.scope[+row.dataset.i][e.target.dataset.f] = e.target.value.trim(); changed() })
+$('scopeRows').addEventListener('change', (e) => { const row = e.target.closest('.row'); if (row && e.target.dataset.f === 'alias') { S.scope[+row.dataset.i].alias = e.target.value; changed() } })
+for (const r of document.querySelectorAll('input[name="partial"]')) r.onchange = () => { S.partial = document.querySelector('input[name="partial"]:checked').value === '1'; drawScope(); changed() }
+$('words').oninput = (e) => { S.words = e.target.value; changed() }
+function addScope(alias, p) { p = relPath(p); if (!p || S.scope.some((s) => s.alias === alias && relPath(s.path) === p)) return false; S.scope.push({ alias, path: p }); return true }
+function drawFound() {
+  const f = S.found
+  if (!f) { $('findOut').innerHTML = ''; return }
+  $('findOut').innerHTML = (f.results.length
+    ? `<div class="foundlist" style="margin-top:8px">${f.results.map((r, i) => `<label><input type="checkbox" data-found="${i}" checked> <b>${esc(r.alias)}</b> ${esc(r.path)}</label>`).join('')}</div><div class="bar"><button class="btn main" data-act="add-found">선택한 것을 담당 범위에 추가</button></div>`
+    : '<div class="st warn" style="margin-top:8px">같은 이름의 폴더가 없다. 철자를 확인하거나 "이름에 포함된 것도"를 켜고 다시 찾는다.</div>')
+    + (f.partial ? '<div class="st warn">폴더가 많아 일부만 찾았다. 이름을 더 정확히 넣는다.</div>' : '')
+}
+
+// ---------- 확인 표시 ----------
+let timer = null
+function changed() { drawStatic(); if (!LIVE) return; clearTimeout(timer); timer = setTimeout(runCheck, 350) }
+async function runCheck() { try { S.chk = await api('check', payload()) } catch (e) { S.chk = null } paint() }
+function paint() {
+  const c = S.chk
+  const hint = LIVE ? '경로를 넣거나 [찾아보기]로 고른다' : ''
+  S.sources.forEach((s, i) => { const el = $('ss-' + i), r = c?.sources?.[i]; if (!el) return; if (!s.path && !S.tried) { el.className = 'st'; el.textContent = hint; return } el.className = 'st ' + (r ? (r.ok ? (r.warn ? 'warn' : 'ok') : 'bad') : ''); el.textContent = r ? (r.ok && !r.warn ? '✓ ' : '') + r.msg : '' })
+  S.scope.forEach((s, i) => { const el = $('cs-' + i), r = S.partial ? c?.scope?.[i] : null; if (!el) return; if (!s.path && !S.tried) { el.className = 'st'; el.textContent = hint; return } el.className = 'st ' + (r ? (r.ok ? 'ok' : 'bad') : ''); el.textContent = r ? (r.ok ? '✓ ' : '') + r.msg : '' })
+  const e = $('chkErr'); if (e) e.innerHTML = S.tried && c && !c.ok ? `<span class="err">${esc([...(c.errors || []), ...(c.sources.some((x) => !x.ok) || c.scope.some((x) => !x.ok) ? ['위에 빨갛게 표시된 줄을 고친다'] : [])].join(' · '))}</span>` : ''
+}
+
+// ---------- 5. 저장하고 실행 ----------
+function drawRun() {
+  if (!LIVE) return drawStatic()
+  const ready = S.st.installed
+  $('s5title').textContent = '저장하고 실행'
+  $('s5body').innerHTML = `<p class="lead">설정을 위키 폴더의 <code>config.local.md</code>에 저장하고, 도구로 연결을 뽑아 그림을 만든다. 프로젝트 폴더는 읽기만 한다.</p>
+    ${ready ? '' : '<div class="note"><span class="err">먼저 1번에서 위키 폴더에 키트를 설치한다.</span></div>'}
+    <div class="bar"><button class="btn main" data-act="run-all" ${ready ? '' : 'disabled'}>저장하고 실행</button>
+      <button class="btn" data-act="save" ${ready ? '' : 'disabled'}>저장만</button>
+      <button class="btn" data-act="run" data-tool="extract" ${ready ? '' : 'disabled'}>뼈대만 다시 뽑기</button>
+      <button class="btn" data-act="run" data-tool="atlas" ${ready ? '' : 'disabled'}>그림만 다시 만들기</button>
+      <span class="st" id="busy"></span></div>
+    <div class="st" id="chkErr"></div>
+    <div id="summary"></div>
+    <details id="logBox" class="${S.log ? '' : 'hide'}"><summary>실행 기록</summary><pre id="log">${esc(S.log)}</pre></details>
+    <details><summary>저장될 내용 보기</summary><pre id="preview">${esc(configText())}</pre></details>`
+  drawSummary(); paint()
+}
+function drawStatic() {
+  if (LIVE) { const p = $('preview'); if (p) p.textContent = configText(); return }
+  const ic = $('installCmd'); if (ic) ic.innerHTML = cmd(`node ${quote(joinPath(S.kitDir, 'install.mjs'))} ${quote(S.wikiDir.trim())}`)
+  $('s5title').textContent = '설정 파일을 받고 실행'
+  const filled = S.sources.length && S.sources.every((s) => /^[A-Z][A-Z0-9]{1,9}$/.test(s.alias) && s.path) && (!S.partial || (S.scope.length && S.scope.every((s) => s.path)))
+  $('s5body').innerHTML = `<p class="lead">아래 내용을 <code>config.local.md</code>라는 이름으로 <b>위키 폴더에</b> 저장한 뒤, 터미널에서 명령을 실행한다.</p>
+    ${filled ? '' : '<div class="st warn">소스 위치의 경로' + (S.partial ? '와 담당 범위' : '') + '를 채우면 완성된다.</div>'}
+    <pre id="preview">${esc(configText())}</pre>
+    <div class="bar" style="margin-top:0"><button class="btn main" data-act="download">config.local.md 내려받기</button><button class="btn" data-copy-config="1">내용 복사</button><span class="st">내려받은 파일을 위키 폴더로 옮긴다. 이름이 <code>config.local (1).md</code>처럼 바뀌었으면 <code>config.local.md</code>로 고친다.</span></div>
+    <p style="margin:14px 0 0">그다음 터미널에서 실행한다. 도구는 위키 폴더에서 실행해야 한다.${/^[a-zA-Z]:/.test(S.wikiDir.trim()) ? ' 첫 줄은 드라이브를 바꾸는 명령이다.' : ''}</p>${cmd(`${cdTo(S.wikiDir)}\nnode tools/wiki-extract.mjs\nnode tools/wiki-atlas.mjs`)}
+    <p class="lead" style="margin-top:8px">경로가 틀리면 첫 명령이 어느 경로가 없는지 알려준다. 끝나면 위키 폴더의 <code>atlas.html</code>을 더블클릭해 연다.</p>`
+}
+function drawSummary() {
+  const r = S.result, el = $('summary'); if (!el) return
+  if (!r || !r.hasSkeleton) { el.innerHTML = ''; $('menus').innerHTML = ''; return }
+  const names = { menu: '메뉴', screen: '화면', component: '컴포넌트', api: 'API', service: '서비스', sql: 'SQL', table: '테이블' }
+  const lines = (S.log.match(/^(연결률|직접 확인|읽은 파일).*$/gm) || []).slice(-3)
+  el.innerHTML = `<div class="sum"><div><b>담당</b> ${Object.keys(names).filter((k) => r.counts[k]).map((k) => `${names[k]} ${r.counts[k]}`).join(' · ') || '없음'}</div>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>
+    <div class="bar" style="margin-top:0">${r.hasAtlas ? `<a class="btn main" href="/atlas?t=${encodeURIComponent(TOKEN)}" target="_blank" rel="noopener" style="text-decoration:none">그림(아틀라스) 열기</a><span class="st">위키 폴더의 <code>atlas.html</code>을 더블클릭해도 같다.</span>` : '<span class="st">그림은 아직 만들지 않았다.</span>'}</div>
+    ${r.counts.menu ? '' : '<div class="st warn" style="margin-top:6px">담당 메뉴를 찾지 못했다. 메뉴가 라우터가 아니라 DB에서 관리되면 화면만 나온다. 담당 범위의 프론트 경로가 맞는지도 확인한다.</div>'}`
+  $('menus').innerHTML = r.menus.length ? `<p style="margin:12px 0 0"><b>찾은 담당 메뉴 ${r.menus.length}개</b> — 명령을 복사해 Claude Code 창에 붙여 넣는다.</p>
+    <table><tr><th>메뉴</th><th>메뉴 ID</th><th>화면 주소</th><th>명령</th><th></th></tr>${r.menus.slice(0, 200).map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${esc(m.route)}</td><td><code>/wiki-menu ${esc(m.name)}</code></td><td><button class="btn small" data-copy="/wiki-menu ${esc(m.name)}">복사</button></td></tr>`).join('')}</table>${r.menus.length > 200 ? `<div class="st">외 ${r.menus.length - 200}개는 그림에서 본다.</div>` : ''}` : ''
+}
+function busy(text) { S.busy = !!text; const b = $('busy'); if (b) b.textContent = text || ''; for (const x of document.querySelectorAll('#s5 .btn, #s1 .btn')) x.disabled = !!text || (!S.st.installed && x.closest('#s5')) }
+function logAdd(title, body) { S.log += `── ${title}\n${String(body).trimEnd()}\n\n`; const l = $('log'); if (l) { l.textContent = S.log; $('logBox').classList.remove('hide'); $('logBox').open = true } }
+async function doSave() {
+  const s = await api('save', payload())
+  S.chk = s.check; S.tried = true; paint()
+  if (!s.ok) { logAdd('저장하지 못했다', '빨갛게 표시된 줄을 고친 뒤 다시 누른다.'); return false }
+  logAdd('설정 저장', s.file); return true
+}
+async function doRun(tool) {
+  const label = { extract: '뼈대 추출', atlas: '그림 만들기', lint: '형식 점검' }[tool]
+  busy(label + ' 중…')
+  const r = await api('run', { tool })
+  logAdd(`${label} (${(r.ms / 1000).toFixed(1)}초${r.code === 0 ? '' : ', 실패'})`, r.out || '(출력 없음)')
+  S.result = r.result; drawSummary()
+  return r.code === 0
+}
+
+// ---------- 폴더 고르기 ----------
+let B = null
+async function openBrowser(opt) { B = opt; $('modal').style.display = 'flex'; $('mTitle').textContent = opt.title; $('mPick').textContent = opt.pick; $('mGoRow').classList.toggle('hide', !!opt.within); await go(opt.start || null) }
+async function go(dir) {
+  try { B.cur = await api('list', { dir: dir || null, within: B.within || null }); drawBrowser() }
+  catch (e) {
+    const first = !B.cur
+    if (first && !B.within) { try { B.cur = await api('list', {}); drawBrowser() } catch (e2) {} } // 처음 여는 폴더가 없으면 최상위 목록을 보여준다
+    $('mInfo').className = 'st bad'; $('mInfo').textContent = e.message
+  }
+}
+function drawBrowser() {
+  const c = B.cur
+  $('mPath').value = c.path || ''
+  $('mCur').textContent = c.path ? (B.within ? (c.rel || '(소스 위치의 최상위)') : c.path) : '드라이브 또는 최상위를 고른다'
+  const m = c.marks, info = m ? [m.front && 'package.json 있음 (프론트 프로젝트로 보인다)', m.back && '빌드 파일 있음 (백엔드 프로젝트로 보인다)', m.git && '.git 있음'].filter(Boolean).join(' · ') : ''
+  $('mInfo').className = 'st ok'; $('mInfo').textContent = info
+  $('mShort').innerHTML = B.within ? '' : `<button class="btn small" data-go="">드라이브·최상위</button>${c.near ? `<button class="btn small" data-go="${esc(c.near)}">위키 폴더 근처</button>` : ''}${c.home ? `<button class="btn small" data-go="${esc(c.home)}">홈 폴더</button>` : ''}`
+  $('mDirs').innerHTML = (c.parent !== null && c.parent !== undefined && c.path ? `<button class="dir" data-go="${esc(c.parent)}">↑ 상위 폴더</button>` : '')
+    + (c.dirs.map((d) => `<button class="dir" data-go="${esc(d.path)}">📁 ${esc(d.name)}${d.tag ? `<span class="tag">${esc(d.tag)}</span>` : ''}</button>`).join('') || '<div class="st" style="padding:10px">하위 폴더가 없다.</div>')
+    + (c.truncated ? '<div class="st" style="padding:10px">폴더가 많아 일부만 보인다. 경로를 붙여 넣어 이동한다.</div>' : '')
+  $('mPick').disabled = !c.path || (B.within && !c.rel)
+  $('mDirs').scrollTop = 0
+}
+$('modal').addEventListener('click', async (e) => {
+  if (e.target.id === 'modal') return closeBrowser()
+  const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go)
+  const a = e.target.closest('[data-act]')?.dataset.act
+  if (a === 'm-close') closeBrowser()
+  if (a === 'm-go') go($('mPath').value.trim())
+  if (a === 'm-pick' && B.cur.path) { const cur = B.cur, onPick = B.onPick; closeBrowser(); onPick(cur) }
+})
+$('mPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') go($('mPath').value.trim()) })
+function closeBrowser() { $('modal').style.display = 'none'; B = null }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && B) closeBrowser() })
+
+// ---------- 버튼 ----------
+document.addEventListener('click', async (e) => {
+  const cp = e.target.closest('[data-copy]'); if (cp) return copy(cp.dataset.copy, cp)
+  if (e.target.closest('[data-copy-config]')) return copy(configText(), e.target.closest('[data-copy-config]'))
+  const el = e.target.closest('main [data-act]'); if (!el || S.busy) return
+  const act = el.dataset.act, i = +el.dataset.i
+  try {
+    if (act === 'add-src') { const n = S.sources.filter((s) => /^BE/.test(s.alias)).length; S.sources.push({ alias: S.sources.length ? 'BE' + (n + 1) : 'FE', kind: S.sources.length ? '백엔드' : '프론트엔드', path: '' }); drawSources(); drawScope(); changed() }
+    if (act === 'del-src') { S.sources.splice(i, 1); drawSources(); drawScope(); changed() }
+    if (act === 'add-scope') { S.scope.push({ alias: aliasesOf()[0] || 'FE', path: '' }); drawScope(); changed() }
+    if (act === 'del-scope') { S.scope.splice(i, 1); drawScope(); changed() }
+    if (act === 'download') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([configText()], { type: 'text/markdown' })); a.download = 'config.local.md'; document.body.appendChild(a); a.click(); a.remove() }
+    if (!LIVE) return
+    if (act === 'browse-src') openBrowser({ title: `소스 위치 고르기 — ${S.sources[i].alias} (${S.sources[i].kind || '프로젝트'})의 최상위 폴더`, pick: '이 폴더 선택', start: S.chk?.sources?.[i]?.ok ? S.sources[i].path : (S.st.wikiDir ? S.st.wikiDir.replace(/[\\/][^\\/]+[\\/]?$/, '') : null), onPick: (c) => { S.sources[i].path = c.path; drawSources(); changed() } })
+    if (act === 'browse-scope') { const src = S.sources.find((s) => s.alias === S.scope[i].alias); if (!src || !src.path) return alert('먼저 2번에서 이 별칭의 소스 위치를 넣는다.'); openBrowser({ title: `담당 폴더 고르기 — ${src.alias} 안에서`, pick: '이 폴더를 담당 범위로', within: src.path, onPick: (c) => { S.scope[i].path = c.rel; drawScope(); changed() } }) }
+    if (act === 'browse-wiki') openBrowser({ title: '위키 폴더 고르기 — 프로젝트 바깥의 폴더', pick: '이 폴더 선택', start: S.st.wikiDir.replace(/[\\/][^\\/]+[\\/]?$/, ''), onPick: (c) => { $('wikiDir').value = c.path } })
+    if (act === 'set-wiki') { S.st = await api('wiki', { dir: $('wikiDir').value.trim() }); loadState(); drawAll() }
+    if (act === 'install') {
+      if ($('wikiDir').value.trim() !== S.st.wikiDir) S.st = await api('wiki', { dir: $('wikiDir').value.trim() })
+      busy('설치 중…'); const r = await api('install'); S.st = r.state; busy('')
+      loadState(S.st.config.exists); drawAll()
+      const cnt = (r.out.match(/^(새로|덮어씀|그대로) \d+개/gm) || []).join(', ')
+      $('installOut').innerHTML = r.code === 0
+        ? `<div class="st ok" style="margin-top:8px">✓ 설치했다${cnt ? ' — ' + esc(cnt) : ''}. 이미 만든 위키 페이지와 설정은 그대로 둔다.</div><details><summary class="st">자세히</summary><pre>${esc(r.out.trim())}</pre></details>`
+        : `<div class="st bad" style="margin-top:8px">설치하지 못했다.</div><pre>${esc(r.out.trim())}</pre>`
+    }
+    if (act === 'find') { const name = $('findName').value.trim(); if (!name) return; el.disabled = true; S.found = await api('find', { sources: S.sources, name, contains: $('findContains').checked }); el.disabled = false; drawFound() }
+    if (act === 'add-found') { let n = 0; for (const c of document.querySelectorAll('[data-found]:checked')) { const r = S.found.results[+c.dataset.found]; if (addScope(r.alias, r.path)) n++ } S.found = null; drawFound(); drawScope(); changed() }
+    if (act === 'save') { busy('저장 중…'); await doSave(); busy('') }
+    if (act === 'run') { await doRun(el.dataset.tool); busy('') }
+    if (act === 'run-all') { busy('저장 중…'); if (await doSave() && await doRun('extract')) await doRun('atlas'); busy(''); $('summary').scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+  } catch (err) { busy(''); el.disabled = false; logAdd('오류', err.message); alert(err.message) }
+})
+$('findName').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('[data-act="find"]').click() })
+$('bStop').onclick = async () => { if (!confirm('설정 화면을 끝낼까? 저장한 내용은 그대로 남는다.')) return; try { await api('stop') } catch (e) {} document.body.innerHTML = '<main style="max-width:600px;margin:80px auto;padding:20px;font:15px/1.6 system-ui,sans-serif">설정 화면을 끝냈다. 이 탭은 닫아도 된다.<br>다시 열려면 위키 폴더에서 <code>node tools/wiki-setup.mjs</code>를 실행한다.</main>' }
+
+// ---------- 시작 ----------
+function loadState(keepInputs) { // 저장된 설정을 화면으로 가져온다
+  const c = S.st.config
+  S.result = S.st.result
+  if (!c.exists || keepInputs === false) return
+  if (c.sources.length) S.sources = c.sources
+  S.scope = c.scope; S.partial = c.scope.length > 0 || !c.sources.length; S.words = c.words.join('\n')
+  $('words').value = S.words
+  document.querySelector(`input[name="partial"][value="${S.partial ? 1 : 0}"]`).checked = true
+}
+function drawAll() { drawWiki(); drawSources(); drawScope(); drawRun(); if (LIVE) runCheck() }
+async function init() {
+  $('mode').textContent = LIVE ? '실행 모드 — 폴더 선택과 실행 가능' : '안내 모드'
+  $('mode').classList.toggle('live', LIVE)
+  if (LIVE) {
+    try { S.st = await api('state') } catch (e) {
+      $('banner').classList.remove('hide'); $('banner').innerHTML = `<span class="err"><b>설정 화면에 연결하지 못했다.</b> ${esc(e.message)}</span><br>터미널에 나온 주소(<code>http://127.0.0.1:…/?t=…</code>)를 그대로 다시 연다.`
+      for (const s of document.querySelectorAll('main section:not(#banner)')) s.classList.add('hide'); return
+    }
+    $('bStop').classList.remove('hide'); loadState()
+    $('foot').textContent = `이 화면은 이 컴퓨터 안(127.0.0.1)에서만 열린다. 밖으로 나가는 요청이 없다. 프로젝트는 폴더 이름만 읽고 파일 내용은 도구가 읽기만 한다. 쓰는 곳은 위키 폴더뿐이다. · Node ${S.st.node}`
+  } else {
+    $('banner').classList.remove('hide')
+    $('banner').innerHTML = `<b>지금은 안내 모드다.</b> 넣은 내용으로 설정 파일과 실행할 명령을 만들어 준다. 이 화면이 파일을 만들거나 명령을 실행하지는 않는다.<br>
+      폴더를 클릭으로 고르고 설치·실행까지 화면에서 하려면 터미널에서 이렇게 연다. 이 컴퓨터 안에서만 열리는 화면이다.
+      <pre>cd (키트 폴더)\nnode setup.mjs</pre>이미 설치한 위키 폴더에서는 <code>node tools/wiki-setup.mjs</code>로 연다.`
+    $('foot').textContent = '이 화면은 파일 하나로 된 안내서다. 인터넷에 연결하지 않고, 넣은 내용을 어디로도 보내지 않는다.'
+  }
+  drawAll()
+}
+init()
+</script>
+</body>
+</html>
