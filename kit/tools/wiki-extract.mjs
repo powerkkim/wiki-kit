@@ -1,4 +1,4 @@
-// wiki-extract v0.6 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.7 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const root = process.cwd()
+const t0 = Date.now()
 const SKIP = new Set(['node_modules', 'target', 'build', 'dist', '.git', '.idea', '.gradle', 'out', 'bin', '.nuxt', '.output', 'coverage'])
 const slash = (p) => p.split(path.sep).join('/')
 
@@ -33,6 +34,12 @@ for (const line of section('담당 범위').split('\n')) {
   if (m && aliases[m[1]] && !m[2].startsWith('{')) (scope[m[1]] ??= []).push(slash(m[2]).replace(/^\.?\/+|\/+$/g, ''))
 }
 const hasScope = Object.keys(scope).length > 0
+{ // 경로가 실제로 있는지 먼저 확인한다
+  const bad = []
+  for (const [a, dir] of Object.entries(aliases)) if (!fs.existsSync(dir)) bad.push(`소스 위치 ${a}: ${dir} 가 없다`)
+  for (const [a, list] of Object.entries(scope)) for (const p of list) if (p && !fs.existsSync(path.join(aliases[a], p))) bad.push(`담당 범위 ${a}: ${p} 가 ${aliases[a]} 아래에 없다`)
+  if (bad.length) { console.error('config.local.md 의 경로를 확인한다.\n' + bad.map((b) => '- ' + b).join('\n')); process.exit(1) }
+}
 const aliasOf = (file) => {
   let best = null
   for (const [a, dir] of Object.entries(aliases)) {
@@ -60,8 +67,7 @@ function walk(dir, exts, out = []) {
   return out
 }
 const lineAt = (text, idx) => { let n = 1; for (let i = text.indexOf('\n'); i !== -1 && i < idx; i = text.indexOf('\n', i + 1)) n++; return n }
-const cache = new Map()
-const read = (f) => { if (!cache.has(f)) cache.set(f, fs.readFileSync(f, 'utf8')); return cache.get(f) }
+const read = (f) => fs.readFileSync(f, 'utf8') // 파일 내용을 쌓아 두지 않는다 (큰 소스에서 메모리를 아낀다)
 const nodes = new Map(), edges = new Map()
 const notes = { unmatched: [], unresolvedUrl: [], unresolvedJava: [], dynamicSql: [], skipped: [], unsupported: [] }
 function addNode(id, type, name, source, file, extra = {}) {
@@ -76,7 +82,7 @@ function addEdge(from, to, type, source, extra = {}) {
 const normUrl = (u) => u.replace(/\$\{[^}]*\}/g, '{}').replace(/\{[^}]*\}/g, '{}').replace(/:\w+/g, '{}').replace(/\?.*$/, '').replace(/\/+$/, '') || '/'
 const showUrl = (u) => u.replace(/\$\{([^}]*)\}/g, '{$1}').replace(/\?.*$/, '')
 
-const allFiles = [...new Set(Object.values(aliases).flatMap((d) => walk(d, ['.java', '.xml', '.vue', '.js', '.ts', '.json'])))]
+const allFiles = [...new Set(Object.values(aliases).flatMap((d) => walk(d, ['.java', '.xml', '.vue', '.js', '.ts'])))]
 
 // ================= 백엔드 =================
 // ---------- 1. MyBatis XML ----------
@@ -323,13 +329,13 @@ function findCalls(text, from, to, consts, file) {
     const arg = m[3].trim(), isLit = /^['"`]/.test(arg)
     if (!HTTPISH.test(m[1]) && !(isLit && /^['"`](\/|https?:|\$\{)/.test(arg))) continue
     const url = evalUrl(arg, consts), line = lineAt(text, from + m.index)
-    if (url) out.push({ verb: m[2].toUpperCase(), url, file, line })
+    if (url) out.push({ verb: m[2].toUpperCase(), url, file, line, via: [file] })
     else if (HTTPISH.test(m[1])) notes.unresolvedUrl.push({ file, text: `${m[2].toUpperCase()} ${arg.slice(0, 50)} (${src(file, line)}) — 주소가 상수·변수다` })
   }
   for (const m of part.matchAll(/\b(\w*(?:request|http|axios|fetch|ajax)\w*)\s*(?:<[^>()]*>)?\(\s*\{((?:[^{}]|\$\{[^}]*\})*?\burl\s*:(?:[^{}]|\$\{[^}]*\})*?)\}/gi)) { // request({ url, method })
     const u = m[2].match(/\burl\s*:\s*([^,\n]+)/)?.[1], verb = (m[2].match(/\bmethod\s*:\s*['"`](\w+)['"`]/)?.[1] ?? 'GET').toUpperCase()
     const url = u && evalUrl(u, consts), line = lineAt(text, from + m.index)
-    if (url) out.push({ verb, url, file, line })
+    if (url) out.push({ verb, url, file, line, via: [file] })
     else notes.unresolvedUrl.push({ file, text: `${verb} ${(u ?? '').trim().slice(0, 50)} (${src(file, line)}) — 주소가 상수·변수다` })
   }
   return out
@@ -405,7 +411,7 @@ function resolveExport(f, name, depth = 0, seen = new Set()) { // -> { calls, in
   if (member) { const mm = e.members.get(member); if (!mm) return { calls: [], indirect: false }; from = mm.from; to = mm.to }
   const calls = findCalls(mod.text, from, to, mod.consts, f)
   let indirect = e.indirect
-  for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls); indirect ||= r.indirect }
+  for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via] }))); indirect ||= r.indirect }
   return { calls, indirect }
 }
 function usesIn(mod, from, to) { // 이 구간에서 쓰는, 다른 모듈에서 가져온 이름
@@ -434,6 +440,8 @@ function apiNodeFor(call, screenFile) {
 // ---------- 화면 ----------
 const screenId = (file) => 'screen:' + relOf(file).replace(/^src\//, '').replace(/^(views|pages)\//, '')
 const screenSeen = new Set()
+const skippedCommon = new Set()
+const routeTargets = new Set()
 function scanScreen(file, source) {
   const id = addNode(screenId(file), 'screen', path.basename(file), source, file)
   if (screenSeen.has(file)) return id
@@ -446,14 +454,15 @@ function scanScreen(file, source) {
     const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<[^>()]*>)?\\(`))
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
-    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, r.indirect ? { indirect: true } : {}) }
+    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
   }
   const child = (target, tagName, fallbackIdx) => {
+    if (hasScope && !inScope(target)) { skippedCommon.add(target); return } // 담당 밖 공통 컴포넌트는 건너뛴다
     const kebab = tagName.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
     const at = text.search(new RegExp(`<(${tagName}|${kebab})\\b`))
     if (at < 0 && fallbackIdx === undefined) return
     const s = src(file, lineAt(text, at >= 0 ? at : fallbackIdx))
-    addEdge(id, scanScreen(target, s), 'opens', s)
+    addEdge(id, scanScreen(target, s), 'uses', s)
   }
   for (const im of mod.imports) if (im.target.endsWith('.vue') && im.def) child(im.target, im.def)
   for (const m of text.matchAll(/\b(\w+)\s*[:=]\s*defineAsyncComponent\s*\(\s*\(\)\s*=>\s*import\(\s*['"]([^'"]+)['"]/g)) { const t = resolveImport(file, m[2]); if (t) child(t, m[1], m.index) }
@@ -502,12 +511,26 @@ for (const f of feFiles) {
     const menuId = meta.match(/\bmenuId\s*:\s*['"`]([^'"`]+)['"`]/)?.[1]
     const title = meta.match(/\b(?:title|menuNm|menuName|label)\s*:\s*['"`]([^'"`]+)['"`]/)?.[1] ?? meta.match(/\bname\s*:\s*['"`]([^'"`]+)['"`]/)?.[1]
     const id = addNode(`menu:${menuId ?? full}`, 'menu', title ?? full, src(f, line), target, { route: full })
-    addEdge(id, scanScreen(target, src(f, line)), 'opens', src(f, line))
+    const sid = scanScreen(target, src(f, line))
+    routeTargets.add(sid)
+    addEdge(id, sid, 'opens', src(f, line))
     menus.push(id)
   })
 }
 // 라우터에 없는 담당 화면도 뽑는다 (팝업, 탭, 라우트가 DB에 있는 경우)
 if (hasScope) for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has(f)) scanScreen(f, src(f, 1))
+
+// ================= 화면과 컴포넌트 구분 =================
+// 화면: 라우트가 직접 여는 것, 또는 다른 .vue 가 불러 쓰지 않는 것 (메뉴가 DB에만 있는 경우의 화면)
+// 컴포넌트: 다른 .vue 가 불러 쓰는 것
+{
+  const rename = new Map()
+  for (const e of edges.values()) if (e.type === 'uses' && !routeTargets.has(e.to)) rename.set(e.to, 'component:' + e.to.slice(7))
+  for (const [oldId, newId] of rename) { const n = nodes.get(oldId); nodes.delete(oldId); nodes.set(newId, { ...n, id: newId, type: 'component' }) }
+  const fixed = [...edges.values()].map((e) => ({ ...e, from: rename.get(e.from) ?? e.from, to: rename.get(e.to) ?? e.to }))
+  edges.clear()
+  for (const e of fixed) edges.set(`${e.from}|${e.to}|${e.type}`, e)
+}
 
 // ================= 범위로 거르기 =================
 const E0 = [...edges.values()]
@@ -533,6 +556,34 @@ if (hasScope) for (const t of myTables) {
   if (others.length) sharedTables.push(`${t.slice(6)} — 담당 밖 SQL ${others.length}개가 쓴다 (변경 ${others.filter((e) => e.type === 'writes').length}개). 예: ${others.slice(0, 3).map((e) => e.from.slice(4)).join(', ')}`)
 }
 
+// ================= 권한 검사 코드 (담당 범위만) =================
+const authCode = []
+for (const f of allFiles) {
+  if (!inScope(f) || !/\.(java|vue|ts|js)$/.test(f)) continue
+  const re = f.endsWith('.java') ? /@PreAuthorize|@Secured|@RolesAllowed|hasRole|hasAuthority|hasAnyRole/ : /v-if\s*=\s*"[^"]*(auth|perm|role|can[A-Z])[^"]*"|v-(permission|auth|role)\b|has(Role|Permission|Auth)\s*\(/i
+  read(f).split('\n').forEach((l, i) => { if (re.test(l) && authCode.length < 400) authCode.push(`${src(f, i + 1)} — ${l.trim().slice(0, 90)}`) })
+}
+
+// ================= 프로젝트 구성 요약 (진단에 쓴다) =================
+function profile() {
+  const out = [], ext = (x) => allFiles.filter((f) => f.endsWith(x)).length
+  out.push(['파일 수', `Java ${ext('.java')}, XML ${ext('.xml')}, Vue ${ext('.vue')}, TS ${ext('.ts')}, JS ${ext('.js')}`])
+  for (const [a, dir] of Object.entries(aliases)) {
+    const has = (f) => fs.existsSync(path.join(dir, f))
+    if (has('pom.xml')) { const t = read(path.join(dir, 'pom.xml')); out.push([`${a} 빌드`, `Maven${/spring-boot/.test(t) ? ', Spring Boot' : ''}${/mybatis/i.test(t) ? ', MyBatis' : ''}${/jpa|hibernate/i.test(t) ? ', JPA' : ''}${/ojdbc/.test(t) ? ', Oracle 드라이버' : ''}${/postgresql/.test(t) ? ', PostgreSQL 드라이버' : ''}${/mysql|mariadb/.test(t) ? ', MySQL/MariaDB 드라이버' : ''}`]) }
+    if (has('build.gradle') || has('build.gradle.kts')) out.push([`${a} 빌드`, 'Gradle'])
+    if (has('package.json')) { const t = read(path.join(dir, 'package.json')); const v = (n) => t.match(new RegExp(`"${n}"\\s*:\\s*"([^"]+)"`))?.[1]; out.push([`${a} 프론트`, ['vue', 'vue-router', 'pinia', 'vuex', 'axios', 'typescript', 'vite'].filter((n) => v(n)).map((n) => `${n} ${v(n)}`).join(', ') || '확인 필요']) }
+  }
+  const cs = [...classes.values()]
+  out.push(['컨트롤러 / API', `${cs.filter((c) => c.controller).length} / ${apiByKey.size}`])
+  out.push(['SQL 방식', `MyBatis XML 매퍼 ${xmlMappers.length}개, 어노테이션 SQL·JPA는 "지원하지 않는 것" 목록 참고`])
+  out.push(['전체 SQL 문 / 테이블', `${sqlIds.size} / ${[...nodes.values()].filter((n) => n.type === 'table').length}`])
+  out.push(['라우트(메뉴 후보)', `${menus.length}`])
+  out.push(['경로 별칭', [...new Set([...pathAlias.values()].flat().map(([p, d]) => `${p} → ${d}`))].join(', ') || '없음'])
+  return out
+}
+const authTables = [...nodes.values()].filter((n) => n.type === 'table' && /(MENU|ROLE|AUTH|PERM|GRANT)/.test(n.name)).map((n) => `${n.name} — 쓰는 SQL 예: ${[...edges.values()].filter((e) => e.to === n.id).slice(0, 3).map((e) => e.from.slice(4)).join(', ')}`)
+
 // ================= 결과 =================
 fs.mkdirSync(path.join(root, 'data'), { recursive: true })
 fs.writeFileSync(path.join(root, 'data/skeleton-nodes.json'), JSON.stringify(N, null, 2) + '\n')
@@ -546,19 +597,21 @@ const reach = (id) => [...reachFrom([id], out2, 'to')].filter((x) => x !== id).m
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}% (${a}/${b})` : '해당 없음')
 const myMenus = menus.filter((m) => byId.has(m) && !byId.get(m).outside)
 const sc = own('screen'), ap = own('api'), sq = own('sql')
-const scWithApi = sc.filter((n) => (out2.get(n.id) ?? []).some((e) => byId.get(e.to).type === 'api')).length
+const comp = own('component')
+const scWithApi = sc.filter((n) => reach(n.id).some((x) => x.type === 'api')).length
 const apToSql = ap.filter((n) => reach(n.id).some((x) => x.type === 'sql')).length
 const sqWithTable = sq.filter((n) => (out2.get(n.id) ?? []).some((e) => e.type === 'reads' || e.type === 'writes')).length
 const routed = new Set(myMenus.flatMap((m) => [m, ...reach(m).map((x) => x.id)]))
-const unroutedScreens = sc.filter((n) => !routed.has(n.id) && !E.some((e) => e.to === n.id && e.type === 'opens'))
+const unroutedScreens = sc.filter((n) => !routed.has(n.id))
 const orphanApi = ap.filter((n) => !E.some((e) => e.to === n.id))
 const orphanSql = sq.filter((n) => !E.some((e) => e.to === n.id))
 const mineOnly = (arr) => [...new Set(arr.filter((x) => !x.file || inScope(x.file)).map((x) => x.text))]
 const today = new Date().toISOString().slice(0, 10)
+const secs = ((Date.now() - t0) / 1000).toFixed(1)
 const rows = myMenus.map((m) => {
   const r = reach(m), c = (t) => r.filter((n) => n.type === t).length
   const tables = r.filter((n) => n.type === 'table').map((n) => n.name)
-  return `| ${byId.get(m).name} | ${m.slice(5)} | ${byId.get(m).route} | ${c('screen')} | ${c('api')} | ${c('sql')} | ${tables.slice(0, 8).join(', ') + (tables.length > 8 ? ` 외 ${tables.length - 8}` : '') || '-'} |`
+  return `| ${byId.get(m).name} | ${m.slice(5)} | ${byId.get(m).route} | ${c('screen')} | ${c('component')} | ${c('api')} | ${c('sql')} | ${tables.slice(0, 8).join(', ') + (tables.length > 8 ? ` 외 ${tables.length - 8}` : '') || '-'} |`
 })
 const list = (title, arr, max = 200) => `## ${title} (${arr.length}건)\n\n${arr.length ? arr.slice(0, max).map((x) => `- ${x}`).join('\n') + (arr.length > max ? `\n- … 외 ${arr.length - max}건` : '') : '없음'}\n`
 const scopeText = hasScope ? Object.entries(scope).map(([a, ps]) => ps.map((p) => `${a}:${p || '(전체)'}`).join(', ')).join(', ') : '전체 (담당 범위를 지정하지 않음)'
@@ -566,16 +619,18 @@ fs.writeFileSync(path.join(root, 'data/skeleton-report.md'), `# 뼈대 추출 �
 
 - 추출일: ${today}
 - 담당 범위: ${scopeText}
+- 읽은 파일: ${allFiles.length}개 (${secs}초)
+- 건너뛴 담당 밖 공통 컴포넌트: ${skippedCommon.size}종
 - 이 파일은 도구가 만든다. 손으로 고치지 않는다. 다시 실행하면 덮어쓴다.
 - 정규식 기반 추출이다. 여기 없는 연결이 실제로는 있을 수 있고, 있는 연결도 페이지에 옮기기 전에 소스에서 확인한다.
 
 ## 개수
 
-| | 메뉴(라우트) | 화면 | API | 서비스 메서드 | SQL | 테이블 | 연결 |
-|---|---|---|---|---|---|---|---|
-| 담당 | ${myMenus.length} | ${sc.length} | ${ap.length} | ${own('service').length} | ${sq.length} | ${own('table').length} | |
-| 담당 밖 (닿거나 부르는 것) | ${total('menu') - myMenus.length} | ${total('screen') - sc.length} | ${total('api') - ap.length} | ${total('service') - own('service').length} | ${total('sql') - sq.length} | ${total('table') - own('table').length} | |
-| 합계 | ${total('menu')} | ${total('screen')} | ${total('api')} | ${total('service')} | ${total('sql')} | ${total('table')} | ${E.length} |
+| | 메뉴(라우트) | 화면 | 컴포넌트 | API | 서비스 메서드 | SQL | 테이블 | 연결 |
+|---|---|---|---|---|---|---|---|---|
+| 담당 | ${myMenus.length} | ${sc.length} | ${comp.length} | ${ap.length} | ${own('service').length} | ${sq.length} | ${own('table').length} | |
+| 담당 밖 (닿거나 부르는 것) | ${total('menu') - myMenus.length} | ${total('screen') - sc.length} | ${total('component') - comp.length} | ${total('api') - ap.length} | ${total('service') - own('service').length} | ${total('sql') - sq.length} | ${total('table') - own('table').length} | |
+| 합계 | ${total('menu')} | ${total('screen')} | ${total('component')} | ${total('api')} | ${total('service')} | ${total('sql')} | ${total('table')} | ${E.length} |
 
 ## 연결률 — 도구가 이 프로젝트를 얼마나 따라갔는지
 
@@ -590,8 +645,8 @@ fs.writeFileSync(path.join(root, 'data/skeleton-report.md'), `# 뼈대 추출 �
 
 ## 담당 메뉴별 요약
 
-| 메뉴 | 메뉴 ID | 화면 주소 | 화면 | API | SQL | 테이블 |
-|---|---|---|---|---|---|---|
+| 메뉴 | 메뉴 ID | 화면 주소 | 화면 | 컴포넌트 | API | SQL | 테이블 |
+|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 
 # 직접 확인할 것
@@ -606,11 +661,20 @@ ${list('동적 SQL — 테이블을 직접 확인해야 하는 것', mineOnly(no
 ${list('스토어·컴포저블을 거친 연결 (어느 함수가 부르는지는 확인 필요)', E.filter((e) => e.indirect && !byId.get(e.from).outside).map((e) => `${e.from} → ${e.to} (${e.source})`))}
 ${list('담당 테이블인데 담당 밖에서도 쓰는 것', sharedTables)}
 ${list('화면 파일을 찾지 못한 라우트', mineOnly(notes.skipped.filter((x) => !hasScope)))}
-${list('이 도구가 지원하지 않는 것', mineOnly(notes.unsupported))}`)
+${list('이 도구가 지원하지 않는 것', mineOnly(notes.unsupported))}
+${list('권한 검사 코드 (담당 범위)', authCode, 400)}
+# 프로젝트 구성 (전체 소스 기준)
+
+| 항목 | 값 |
+|---|---|
+${profile().map(([k, v]) => `| ${k} | ${v} |`).join('\n')}
+
+${list('메뉴·권한 관련으로 보이는 테이블 (이름에 MENU, ROLE, AUTH, PERM, GRANT 포함)', authTables, 60)}`)
 
 console.log('== 뼈대 추출 결과 ==')
 console.log(`담당 범위: ${scopeText}`)
-console.log(`담당: 메뉴 ${myMenus.length}, 화면 ${sc.length}, API ${ap.length}, 서비스 ${own('service').length}, SQL ${sq.length}, 테이블 ${own('table').length} / 전체 항목 ${N.length}, 연결 ${E.length}`)
+console.log(`읽은 파일 ${allFiles.length}개, ${secs}초`)
+console.log(`담당: 메뉴 ${myMenus.length}, 화면 ${sc.length}, 컴포넌트 ${comp.length}, API ${ap.length}, 서비스 ${own('service').length}, SQL ${sq.length}, 테이블 ${own('table').length} / 전체 항목 ${N.length}, 연결 ${E.length}`)
 console.log(`연결률: 화면→API ${pct(scWithApi, sc.length)}, API→SQL ${pct(apToSql, ap.length)}, SQL→테이블 ${pct(sqWithTable, sq.length)}, 메뉴→화면 ${pct(sc.length - unroutedScreens.length, sc.length)}`)
 console.log(`직접 확인: 주소 못 푼 호출 ${mineOnly(notes.unresolvedUrl).length}, 컨트롤러 못 찾음 ${mineOnly(notes.unmatched).length}, 매퍼 SQL 못 찾음 ${mineOnly(notes.unresolvedJava).length}, 동적 SQL ${mineOnly(notes.dynamicSql).length}`)
 console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-report.md')

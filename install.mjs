@@ -15,9 +15,10 @@ if ((target + path.sep).startsWith(here + path.sep)) {
 }
 
 // 소스 프로젝트 폴더에는 설치하지 않는다 (실수로 프로젝트 폴더를 지정하는 것을 막는다)
-const PROJECT_MARKS = ['package.json', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', '.git', 'src', 'node_modules']
+// 상위 폴더는 확실한 표시(빌드 파일, .git)만 본다. src 같은 흔한 이름은 지정한 폴더 자신에서만 본다
+const PROJECT_MARKS = ['package.json', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', '.git']
 for (let dir = target; ; dir = path.dirname(dir)) {
-  const found = PROJECT_MARKS.filter((m) => fs.existsSync(path.join(dir, m)))
+  const found = [...PROJECT_MARKS, ...(dir === target ? ['src', 'node_modules'] : [])].filter((m) => fs.existsSync(path.join(dir, m)))
   if (found.length) {
     console.error(`설치하지 않았다. ${dir} 는 소스 프로젝트로 보인다 (${found.join(', ')} 이 있다).`)
     console.error('위키 폴더는 소스 프로젝트의 바깥에 만든다. 프로젝트 폴더 안에는 아무것도 만들지 않는다.')

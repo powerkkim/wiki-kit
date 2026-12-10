@@ -1,4 +1,4 @@
-// wiki-lint v0.6 — 위키 형식 점검 (외부 패키지 없음)
+// wiki-lint v0.7 — 위키 형식 점검 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-lint.mjs
 // 읽기만 한다. 아무 파일도 고치지 않는다.
 import fs from 'node:fs'
@@ -27,6 +27,8 @@ if (exists('config.local.md')) {
 
 // 2. 출처 검사:  별칭:경로:줄
 const lineCount = {}
+const mtime = {} // 출처 파일의 수정일 (YYYY-MM-DD)
+const stale = new Map() // 페이지 -> 작성 뒤에 바뀐 출처 파일들
 function checkSource(where, src) {
   if (String(src).startsWith('data/raw/')) {
     if (!exists(String(src))) err(where, `원본 데이터 파일이 없다 → ${src}`)
@@ -40,11 +42,13 @@ function checkSource(where, src) {
   if (!fs.existsSync(full)) return err(where, `출처 파일이 없다 → ${src}`)
   lineCount[full] ??= fs.readFileSync(full, 'utf8').split('\n').length
   if (Number(line) < 1 || Number(line) > lineCount[full]) err(where, `줄 번호가 파일 범위를 벗어난다 → ${src}`)
+  mtime[`${alias}:${rel}`] ??= fs.statSync(full).mtime.toISOString().slice(0, 10)
+  return `${alias}:${rel}`
 }
 
 // 3. 데이터 파일
-const TYPES = ['menu', 'screen', 'api', 'service', 'sql', 'table', 'role']
-const EDGE_TYPES = ['opens', 'calls', 'reads', 'writes', 'grants']
+const TYPES = ['menu', 'screen', 'component', 'api', 'service', 'sql', 'table', 'role']
+const EDGE_TYPES = ['opens', 'uses', 'calls', 'reads', 'writes', 'grants']
 function loadJson(p) {
   if (!exists(p)) { err(p, '파일이 없다'); return [] }
   try {
@@ -109,7 +113,8 @@ for (const [dir, tpl] of Object.entries(kinds)) {
     stat[dir] ??= { 전체: 0, 초안: 0, 확인됨: 0, '갱신 필요': 0 }
     stat[dir].전체++
     if (stat[dir][st] !== undefined) stat[dir][st]++
-    for (const m of text.matchAll(/`([A-Z][A-Z0-9]{1,9}:[^`\s]+:\d+)`/g)) checkSource(p, m[1])
+    const written = text.match(/^- 작성일:\s*(\d{4}-\d{2}-\d{2})/m)?.[1]
+    for (const m of text.matchAll(/`([A-Z][A-Z0-9]{1,9}:[^`\s]+:\d+)`/g)) { const ref = checkSource(p, m[1]); if (ref && written && mtime[ref] > written) (stale.get(p) ?? stale.set(p, new Set()).get(p)).add(ref) }
     for (const m of text.matchAll(/\]\(([^)#\s]+\.md)(#[^)]*)?\)/g)) {
       if (!fs.existsSync(path.resolve(root, path.dirname(p), m[1]))) err(p, `링크가 깨졌다 → ${m[1]}`)
     }
@@ -120,6 +125,8 @@ for (const [dir, tpl] of Object.entries(kinds)) {
     if (/\{[^}\n]*[^\x00-\x7F][^}\n]*\}/.test(text)) warn(p, '채우지 않은 양식 자리({ })가 남아 있다')
   }
 }
+
+for (const [p, refs] of stale) warn(p, `출처 파일이 페이지 작성 뒤에 바뀌었다 (${refs.size}개). 다시 확인한다 → ${[...refs].slice(0, 3).join(', ')}`)
 
 // 5. 목차
 if (exists('index.md')) {

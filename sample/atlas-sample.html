@@ -3,21 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.2</title>
+<title>업무 아틀라스 v0.3</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
-    --menu: #7a4fd6; --screen: #1f7a8c; --api: #b3611b; --service: #5c6b7a; --sql: #2f7d4f; --table: #b23a48;
+    --menu: #7a4fd6; --screen: #1f7a8c; --component: #4f86a8; --api: #b3611b; --service: #5c6b7a; --sql: #2f7d4f; --table: #b23a48;
     --read: #3b7dd8; --write: #d1493f; --call: #8a8f98; --focus: #111;
   }
+  :root[data-theme="dark"] {
+    --bg: #16181c; --panel: #1e2126; --line: #33373e; --ink: #e6e8eb; --sub: #9aa0a8; --hover: #282c33;
+    --menu: #a98bf0; --screen: #5bbccf; --component: #86b8d6; --api: #e09a55; --service: #9fb0c0; --sql: #6cc08c; --table: #ef7f8b;
+    --read: #6ea8f2; --write: #f0786f; --call: #747a84; --focus: #fff;
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #16181c; --panel: #1e2126; --line: #33373e; --ink: #e6e8eb; --sub: #9aa0a8; --hover: #282c33;
-      --menu: #a98bf0; --screen: #5bbccf; --api: #e09a55; --service: #9fb0c0; --sql: #6cc08c; --table: #ef7f8b;
-      --read: #6ea8f2; --write: #f0786f; --call: #747a84; --focus: #fff; }
+    :root:not([data-theme="light"]) {
+      --bg: #16181c; --panel: #1e2126; --line: #33373e; --ink: #e6e8eb; --sub: #9aa0a8; --hover: #282c33;
+      --menu: #a98bf0; --screen: #5bbccf; --component: #86b8d6; --api: #e09a55; --service: #9fb0c0; --sql: #6cc08c; --table: #ef7f8b;
+      --read: #6ea8f2; --write: #f0786f; --call: #747a84; --focus: #fff;
+    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { font: 13px/1.45 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; color: var(--ink); background: var(--bg); display: grid; grid-template-rows: auto 1fr; }
+  button, input { font: inherit; }
   header { display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0; letter-spacing: -0.2px; }
   header h1 small { font-weight: 500; color: var(--sub); margin-left: 6px; font-size: 12px; }
@@ -25,30 +33,34 @@
   .legend { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; font-size: 12px; color: var(--sub); align-items: center; }
   .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
   .legend i.dash { border-top-style: dashed; }
-  main { display: grid; grid-template-columns: 240px 1fr 290px; min-height: 0; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+  .btn:hover { background: var(--hover); }
+  main { display: grid; grid-template-columns: 240px 1fr 300px; min-height: 0; }
   aside { background: var(--panel); min-height: 0; display: flex; flex-direction: column; }
   #left { border-right: 1px solid var(--line); }
   #right { border-left: 1px solid var(--line); overflow: auto; padding: 14px; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 8px 0; }
-  .tabs button { border: 1px solid var(--line); background: transparent; color: var(--sub); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 12px; cursor: pointer; }
+  .tabs button { border: 1px solid var(--line); background: transparent; color: var(--sub); border-radius: 6px; padding: 3px 7px; font-size: 12px; cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-  #q { margin: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+  #q { margin: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .opt { display: flex; align-items: center; gap: 6px; padding: 0 10px 5px; color: var(--sub); font-size: 12px; }
   #list { overflow: auto; flex: 1; padding: 0 4px 8px; }
-  .item { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); padding: 5px 8px; border-radius: 6px; font: inherit; cursor: pointer; }
+  .item { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); padding: 5px 8px; border-radius: 6px; cursor: pointer; }
   .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
   .item.on { background: var(--hover); box-shadow: inset 3px 0 0 var(--focus); }
   .item span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  .item span.c { color: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .item span.c { color: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+  .item.out span.n { color: var(--sub); }
   .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 2px solid; }
   .dot.v { background: currentColor; }
+  .tag { font-size: 10px; color: var(--sub); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; flex: none; }
   .more { color: var(--sub); padding: 6px 10px; font-size: 12px; }
   #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   #svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
   #svg.drag { cursor: grabbing; }
   .tools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; }
-  .tools button { width: 30px; height: 30px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; font-size: 15px; cursor: pointer; }
-  .tools button.wide { width: auto; padding: 0 9px; font-size: 12px; }
-  .hint { position: absolute; left: 12px; bottom: 14px; right: 230px; color: var(--sub); font-size: 12px; pointer-events: none; }
+  .tools .sq { width: 30px; height: 30px; padding: 0; font-size: 15px; }
+  .hint { position: absolute; left: 12px; bottom: 14px; right: 250px; color: var(--sub); font-size: 12px; pointer-events: none; }
   .colhead { font-size: 12px; font-weight: 600; fill: var(--sub); letter-spacing: 0.6px; }
   .node rect { fill: var(--panel); stroke-width: 1.5; rx: 6; }
   .node text { fill: var(--ink); font-size: 12.5px; pointer-events: none; }
@@ -57,101 +69,148 @@
   .node.sel rect { stroke-width: 3; }
   .node.root rect { fill: var(--hover); }
   .node.out rect { fill: var(--bg); stroke-opacity: 0.55; }
-  .node.out text { fill: var(--sub); }
-  .item.out span.n { color: var(--sub); }
-  .tag { font-size: 10px; color: var(--sub); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; flex: none; }
-  .only { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; color: var(--sub); font-size: 12px; }
+  .node.out text, .node.more text { fill: var(--sub); }
+  .node.more { cursor: default; }
+  .node.more rect { stroke: var(--line); stroke-dasharray: 2 3; fill: transparent; }
   .dim { opacity: 0.16; }
   .edge { fill: none; stroke-width: 1.5; }
   .edge.cand { stroke-dasharray: 5 4; }
   .edge.hl { stroke-width: 2.6; }
   #right h2 { font-size: 15px; margin: 0 0 2px; word-break: break-all; }
   #right .type { font-size: 12px; font-weight: 600; }
-  #right h3 { font-size: 12px; color: var(--sub); font-weight: 600; margin: 16px 0 5px; text-transform: none; }
-  #right code { font: 11.5px/1.5 ui-monospace, Consolas, "D2Coding", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; display: block; word-break: break-all; }
-  #right .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--sub); margin-left: 6px; }
-  #right .badge.v { color: var(--sql); border-color: var(--sql); }
-  #right a { color: var(--read); }
+  #right h3 { font-size: 12px; color: var(--sub); font-weight: 600; margin: 16px 0 5px; }
+  code.src { font: 11.5px/1.5 ui-monospace, Consolas, "D2Coding", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; display: block; word-break: break-all; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--sub); margin-left: 6px; }
+  .badge.v { color: var(--sql); border-color: var(--sql); }
   #right table { border-collapse: collapse; width: 100%; font-size: 12px; }
   #right th, #right td { text-align: left; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line); }
   #right th { color: var(--sub); font-weight: 600; }
   .rel { display: flex; flex-direction: column; gap: 1px; }
   .empty { color: var(--sub); }
-  #matrix { position: absolute; inset: 0; background: var(--bg); overflow: auto; padding: 14px; display: none; }
+  .cover { position: absolute; inset: 0; background: var(--bg); overflow: auto; padding: 16px 20px 60px; display: none; }
   #matrix table { border-collapse: collapse; font-size: 12px; }
   #matrix th, #matrix td { border: 1px solid var(--line); padding: 3px 6px; background: var(--panel); white-space: nowrap; }
   #matrix thead th { position: sticky; top: 0; z-index: 1; writing-mode: vertical-rl; text-align: left; vertical-align: bottom; height: 120px; font-weight: 500; }
   #matrix tbody th { position: sticky; left: 0; text-align: left; font-weight: 500; cursor: pointer; }
   #matrix td { text-align: center; font-weight: 700; min-width: 26px; }
   #matrix td.r { color: var(--read); } #matrix td.w { color: var(--write); }
-  #matrix p { color: var(--sub); margin: 0 0 10px; }
+  .cover > p.note { color: var(--sub); margin: 0 0 10px; }
+  #page .bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--sub); font-size: 12px; }
+  #page article { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 22px; max-width: 980px; font-size: 13.5px; line-height: 1.6; }
+  #page article h1 { font-size: 20px; margin: 0 0 8px; } #page article h2 { font-size: 16px; margin: 22px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; } #page article h3 { font-size: 14px; margin: 16px 0 6px; }
+  #page article table { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; display: block; overflow-x: auto; }
+  #page article th, #page article td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; min-width: 4.5em; }
+  #page article th { background: var(--bg); }
+  #page article code { font: 12px ui-monospace, Consolas, "D2Coding", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; word-break: break-all; }
+  #page article pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow: auto; } #page article pre code { border: 0; padding: 0; background: none; }
+  #page article a { color: var(--read); cursor: pointer; } #page article ul { padding-left: 20px; margin: 6px 0; }
   @media (max-width: 900px) { main { grid-template-columns: 220px 1fr; } #right { display: none; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.2</small></h1>
+  <h1>업무 아틀라스<small>v0.3</small></h1>
   <span class="meta" id="meta"></span>
   <div class="legend">
     <span><i style="border-color:var(--call)"></i>호출·열기</span>
     <span><i style="border-color:var(--read)"></i>조회</span>
     <span><i style="border-color:var(--write)"></i>변경</span>
     <span><i style="border-color:var(--call)"></i>실선: 확인됨</span>
-    <span><i class="dash" style="border-color:var(--call)"></i>점선: 자동 추출 후보</span>
-    <span><span class="tag">밖</span> 담당 범위 밖</span>
+    <span><i class="dash" style="border-color:var(--call)"></i>점선: 후보</span>
+    <span id="outLegend"><span class="tag">밖</span> 담당 범위 밖</span>
+    <button class="btn" id="bTheme" title="밝게/어둡게 전환">밝게/어둡게</button>
   </div>
 </header>
 <main>
   <aside id="left">
     <div class="tabs" id="tabs"></div>
     <input id="q" type="search" placeholder="이름으로 찾기" aria-label="이름으로 찾기">
-    <label class="only" id="onlyWrap"><input type="checkbox" id="only" checked> 담당 범위만 보기</label>
+    <label class="opt" id="onlyWrap"><input type="checkbox" id="only" checked> 담당 범위만 보기</label>
+    <label class="opt" id="expWrap"><input type="checkbox" id="expand"> 컴포넌트 펼쳐 그리기</label>
     <div id="list"></div>
   </aside>
   <section id="stage">
     <svg id="svg" role="img" aria-label="연결 그림"><g id="view"><g id="edges"></g><g id="nodes"></g></g></svg>
-    <div id="matrix"></div>
+    <div id="matrix" class="cover"></div>
+    <div id="page" class="cover"></div>
     <div class="tools">
-      <button class="wide" id="bMatrix" title="메뉴와 테이블의 조회·변경 관계를 표로 본다">메뉴×테이블 표</button>
-      <button id="bIn" title="확대" aria-label="확대">+</button>
-      <button id="bOut" title="축소" aria-label="축소">−</button>
-      <button id="bFit" title="화면에 맞춤" aria-label="화면에 맞춤">⤢</button>
+      <button class="btn" id="bMatrix" title="메뉴와 테이블의 조회·변경 관계를 표로 본다">메뉴×테이블 표</button>
+      <button class="btn sq" id="bIn" title="확대" aria-label="확대">+</button>
+      <button class="btn sq" id="bOut" title="축소" aria-label="축소">−</button>
+      <button class="btn sq" id="bFit" title="화면에 맞춤" aria-label="화면에 맞춤">⤢</button>
     </div>
     <div class="hint" id="hint">왼쪽에서 항목을 고른다 · 휠: 확대/축소 · 끌기: 이동 · 상자 클릭: 경로 강조 · 두 번 클릭: 그 항목 기준으로 다시 그리기</div>
   </section>
   <aside id="right"><p class="empty">항목을 고르면 여기에 정보가 나온다.</p></aside>
 </main>
-<script id="data" type="application/json">{"generated":"2026-12-10","nodes":[{"id":"sql:ClaimMapper.selectClaims","type":"sql","name":"ClaimMapper.selectClaims","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:9","verified":false},{"id":"table:TB_CLAIM","type":"table","name":"TB_CLAIM","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"id":"table:TB_CLAIM_ITEM","type":"table","name":"TB_CLAIM_ITEM","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"id":"sql:ClaimMapper.selectOne","type":"sql","name":"ClaimMapper.selectOne","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:15","verified":false},{"id":"sql:ClaimMapper.upsertClaim","type":"sql","name":"ClaimMapper.upsertClaim","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:21","verified":false},{"id":"sql:ClaimMapper.updateStatus","type":"sql","name":"ClaimMapper.updateStatus","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:28","verified":false},{"id":"sql:ClaimMapper.insertHist","type":"sql","name":"ClaimMapper.insertHist","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:32","verified":false},{"id":"table:TB_CLAIM_HIST","type":"table","name":"TB_CLAIM_HIST","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:33","verified":false},{"id":"sql:ClaimMapper.deleteClaim","type":"sql","name":"ClaimMapper.deleteClaim","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:36","verified":false},{"id":"sql:CodeMapper.selectCodes","type":"sql","name":"CodeMapper.selectCodes","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:3","outside":true,"verified":false},{"id":"table:TB_CODE","type":"table","name":"TB_CODE","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:4","outside":true,"verified":false},{"id":"sql:CodeMapper.countCode","type":"sql","name":"CodeMapper.countCode","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:6","outside":true,"verified":false},{"id":"sql:ClaimStatMapper.summary","type":"sql","name":"ClaimStatMapper.summary","source":"BE:src/main/java/com/sample/claim/ClaimStatMapper.java:6","verified":false},{"id":"api:GET /api/claims","type":"api","name":"ClaimController.list","source":"BE:src/main/java/com/sample/claim/ClaimController.java:11","verified":false},{"id":"service:ClaimFacade.list","type":"service","name":"ClaimFacade.list","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:10","verified":false},{"id":"service:ClaimService.findClaims","type":"service","name":"ClaimService.findClaims","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:11","verified":false},{"id":"api:GET /api/claims/{id}","type":"api","name":"ClaimController.detail","source":"BE:src/main/java/com/sample/claim/ClaimController.java:16","verified":false},{"id":"service:ClaimService.findOne","type":"service","name":"ClaimService.findOne","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:16","verified":false},{"id":"api:POST /api/claims/save","type":"api","name":"ClaimController.save","source":"BE:src/main/java/com/sample/claim/ClaimController.java:21","verified":false},{"id":"service:ClaimFacade.save","type":"service","name":"ClaimFacade.save","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:14","verified":false},{"id":"service:ClaimService.save","type":"service","name":"ClaimService.save","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:22","verified":false},{"id":"service:CodeService.exists","type":"service","name":"CodeService.exists","source":"BE:src/main/java/com/sample/common/CodeService.java:12","outside":true,"verified":false},{"id":"api:PUT /api/claims/approve","type":"api","name":"ClaimController.approve","source":"BE:src/main/java/com/sample/claim/ClaimController.java:26","verified":false},{"id":"service:ClaimService.approve","type":"service","name":"ClaimService.approve","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:29","verified":false},{"id":"api:DELETE /api/claims/{id}","type":"api","name":"ClaimController.remove","source":"BE:src/main/java/com/sample/claim/ClaimController.java:31","verified":false},{"id":"service:ClaimService.remove","type":"service","name":"ClaimService.remove","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:36","verified":false},{"id":"api:GET /api/claims/summary","type":"api","name":"ClaimController.summary","source":"BE:src/main/java/com/sample/claim/ClaimController.java:36","verified":false},{"id":"service:ClaimService.summary","type":"service","name":"ClaimService.summary","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:41","verified":false},{"id":"api:GET /api/common/codes","type":"api","name":"CodeController.codes","source":"BE:src/main/java/com/sample/common/CodeController.java:9","outside":true,"verified":false},{"id":"service:CodeService.list","type":"service","name":"CodeService.list","source":"BE:src/main/java/com/sample/common/CodeService.java:8","outside":true,"verified":false},{"id":"menu:M210","type":"menu","name":"클레임 목록","source":"FE:src/router/claim.routes.ts:11","route":"/claim/list","verified":false},{"id":"screen:modules/claim/views/ClaimList.vue","type":"screen","name":"ClaimList.vue","source":"FE:src/router/claim.routes.ts:11","verified":false},{"id":"screen:modules/claim/components/ClaimGrid.vue","type":"screen","name":"ClaimGrid.vue","source":"FE:src/modules/claim/views/ClaimList.vue:4","verified":false},{"id":"menu:M211","type":"menu","name":"클레임 상세","source":"FE:src/router/claim.routes.ts:17","route":"/claim/detail/:id","verified":false},{"id":"screen:modules/claim/views/ClaimDetail.vue","type":"screen","name":"ClaimDetail.vue","source":"FE:src/router/claim.routes.ts:17","verified":false},{"id":"screen:modules/claim/components/ClaimMemoPopup.vue","type":"screen","name":"ClaimMemoPopup.vue","source":"FE:src/modules/claim/views/ClaimDetail.vue:5","verified":false},{"id":"menu:M001","type":"menu","name":"대시보드","source":"FE:src/router/claim.routes.ts:24","outside":true,"route":"/dashboard","verified":false},{"id":"screen:Dashboard.vue","type":"screen","name":"Dashboard.vue","source":"FE:src/router/claim.routes.ts:24","outside":true,"verified":false}],"edges":[{"from":"sql:ClaimMapper.selectClaims","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"from":"sql:ClaimMapper.selectClaims","to":"table:TB_CLAIM_ITEM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"from":"sql:ClaimMapper.selectOne","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:17","verified":false},{"from":"sql:ClaimMapper.upsertClaim","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:22","verified":false},{"from":"sql:ClaimMapper.updateStatus","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:29","verified":false},{"from":"sql:ClaimMapper.insertHist","to":"table:TB_CLAIM_HIST","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:33","verified":false},{"from":"sql:ClaimMapper.deleteClaim","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:37","verified":false},{"from":"sql:CodeMapper.selectCodes","to":"table:TB_CODE","type":"reads","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:4","verified":false},{"from":"sql:CodeMapper.countCode","to":"table:TB_CODE","type":"reads","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:7","verified":false},{"from":"sql:ClaimStatMapper.summary","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/java/com/sample/claim/ClaimStatMapper.java:6","verified":false},{"from":"api:GET /api/claims","to":"service:ClaimFacade.list","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:13","verified":false},{"from":"service:ClaimFacade.list","to":"service:ClaimService.findClaims","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:11","verified":false},{"from":"service:ClaimService.findClaims","to":"sql:ClaimMapper.selectClaims","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:12","verified":false},{"from":"api:GET /api/claims/{id}","to":"service:ClaimService.findOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:18","verified":false},{"from":"service:ClaimService.findOne","to":"sql:ClaimMapper.selectOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:17","verified":false},{"from":"api:POST /api/claims/save","to":"service:ClaimFacade.save","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:23","verified":false},{"from":"service:ClaimFacade.save","to":"service:ClaimService.save","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:16","verified":false},{"from":"service:ClaimService.save","to":"sql:ClaimMapper.upsertClaim","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:23","verified":false},{"from":"service:ClaimService.save","to":"sql:ClaimMapper.insertHist","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:46","verified":false},{"from":"service:ClaimFacade.save","to":"service:CodeService.exists","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:20","verified":false},{"from":"service:CodeService.exists","to":"sql:CodeMapper.countCode","type":"calls","source":"BE:src/main/java/com/sample/common/CodeService.java:13","verified":false},{"from":"api:PUT /api/claims/approve","to":"service:ClaimService.approve","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:28","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.updateStatus","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:30","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.selectOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:31","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.insertHist","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:46","verified":false},{"from":"api:DELETE /api/claims/{id}","to":"service:ClaimService.remove","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:33","verified":false},{"from":"service:ClaimService.remove","to":"sql:ClaimMapper.deleteClaim","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:37","verified":false},{"from":"api:GET /api/claims/summary","to":"service:ClaimService.summary","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:38","verified":false},{"from":"service:ClaimService.summary","to":"sql:ClaimStatMapper.summary","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:42","verified":false},{"from":"api:GET /api/common/codes","to":"service:CodeService.list","type":"calls","source":"BE:src/main/java/com/sample/common/CodeController.java:11","verified":false},{"from":"service:CodeService.list","to":"sql:CodeMapper.selectCodes","type":"calls","source":"BE:src/main/java/com/sample/common/CodeService.java:9","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:GET /api/common/codes","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:16","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:DELETE /api/claims/{id}","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:13","indirect":true,"verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:GET /api/claims","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:13","indirect":true,"verified":false},{"from":"screen:modules/claim/components/ClaimGrid.vue","to":"api:GET /api/claims/summary","type":"calls","source":"FE:src/modules/claim/components/ClaimGrid.vue:8","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"screen:modules/claim/components/ClaimGrid.vue","type":"opens","source":"FE:src/modules/claim/views/ClaimList.vue:4","verified":false},{"from":"menu:M210","to":"screen:modules/claim/views/ClaimList.vue","type":"opens","source":"FE:src/router/claim.routes.ts:11","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:POST /api/claims/save","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:16","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:PUT /api/claims/approve","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:17","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:GET /api/claims/{id}","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:14","indirect":true,"verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"screen:modules/claim/components/ClaimMemoPopup.vue","type":"opens","source":"FE:src/modules/claim/views/ClaimDetail.vue:5","verified":false},{"from":"menu:M211","to":"screen:modules/claim/views/ClaimDetail.vue","type":"opens","source":"FE:src/router/claim.routes.ts:17","verified":false},{"from":"screen:Dashboard.vue","to":"api:GET /api/claims/summary","type":"calls","source":"FE:src/views/Dashboard.vue:7","verified":false},{"from":"menu:M001","to":"screen:Dashboard.vue","type":"opens","source":"FE:src/router/claim.routes.ts:24","verified":false}]}</script>
+<script id="data" type="application/json">{"generated":"2026-12-10","nodes":[{"id":"sql:ClaimMapper.selectClaims","type":"sql","name":"ClaimMapper.selectClaims","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:9","verified":false},{"id":"table:TB_CLAIM","type":"table","name":"TB_CLAIM","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"id":"table:TB_CLAIM_ITEM","type":"table","name":"TB_CLAIM_ITEM","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"id":"sql:ClaimMapper.selectOne","type":"sql","name":"ClaimMapper.selectOne","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:15","verified":false},{"id":"sql:ClaimMapper.upsertClaim","type":"sql","name":"ClaimMapper.upsertClaim","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:21","verified":false},{"id":"sql:ClaimMapper.updateStatus","type":"sql","name":"ClaimMapper.updateStatus","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:28","verified":false},{"id":"sql:ClaimMapper.insertHist","type":"sql","name":"ClaimMapper.insertHist","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:32","verified":false},{"id":"table:TB_CLAIM_HIST","type":"table","name":"TB_CLAIM_HIST","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:33","verified":false},{"id":"sql:ClaimMapper.deleteClaim","type":"sql","name":"ClaimMapper.deleteClaim","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:36","verified":false},{"id":"sql:CodeMapper.selectCodes","type":"sql","name":"CodeMapper.selectCodes","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:3","outside":true,"verified":false},{"id":"table:TB_CODE","type":"table","name":"TB_CODE","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:4","outside":true,"verified":false},{"id":"sql:CodeMapper.countCode","type":"sql","name":"CodeMapper.countCode","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:6","outside":true,"verified":false},{"id":"sql:ClaimStatMapper.summary","type":"sql","name":"ClaimStatMapper.summary","source":"BE:src/main/java/com/sample/claim/ClaimStatMapper.java:6","verified":false},{"id":"api:GET /api/claims","type":"api","name":"ClaimController.list","source":"BE:src/main/java/com/sample/claim/ClaimController.java:11","verified":false},{"id":"service:ClaimFacade.list","type":"service","name":"ClaimFacade.list","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:10","verified":false},{"id":"service:ClaimService.findClaims","type":"service","name":"ClaimService.findClaims","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:11","verified":false},{"id":"api:GET /api/claims/{id}","type":"api","name":"ClaimController.detail","source":"BE:src/main/java/com/sample/claim/ClaimController.java:16","verified":false},{"id":"service:ClaimService.findOne","type":"service","name":"ClaimService.findOne","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:16","verified":false},{"id":"api:POST /api/claims/save","type":"api","name":"ClaimController.save","source":"BE:src/main/java/com/sample/claim/ClaimController.java:21","verified":false},{"id":"service:ClaimFacade.save","type":"service","name":"ClaimFacade.save","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:14","verified":false},{"id":"service:ClaimService.save","type":"service","name":"ClaimService.save","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:22","verified":false},{"id":"service:CodeService.exists","type":"service","name":"CodeService.exists","source":"BE:src/main/java/com/sample/common/CodeService.java:12","outside":true,"verified":false},{"id":"api:PUT /api/claims/approve","type":"api","name":"ClaimController.approve","source":"BE:src/main/java/com/sample/claim/ClaimController.java:26","verified":false},{"id":"service:ClaimService.approve","type":"service","name":"ClaimService.approve","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:29","verified":false},{"id":"api:DELETE /api/claims/{id}","type":"api","name":"ClaimController.remove","source":"BE:src/main/java/com/sample/claim/ClaimController.java:31","verified":false},{"id":"service:ClaimService.remove","type":"service","name":"ClaimService.remove","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:36","verified":false},{"id":"api:GET /api/claims/summary","type":"api","name":"ClaimController.summary","source":"BE:src/main/java/com/sample/claim/ClaimController.java:36","verified":false},{"id":"service:ClaimService.summary","type":"service","name":"ClaimService.summary","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:41","verified":false},{"id":"api:GET /api/common/codes","type":"api","name":"CodeController.codes","source":"BE:src/main/java/com/sample/common/CodeController.java:9","outside":true,"verified":false},{"id":"service:CodeService.list","type":"service","name":"CodeService.list","source":"BE:src/main/java/com/sample/common/CodeService.java:8","outside":true,"verified":false},{"id":"menu:M210","type":"menu","name":"클레임 목록","source":"FE:src/router/claim.routes.ts:11","route":"/claim/list","verified":false},{"id":"screen:modules/claim/views/ClaimList.vue","type":"screen","name":"ClaimList.vue","source":"FE:src/router/claim.routes.ts:11","verified":false},{"id":"menu:M211","type":"menu","name":"클레임 상세","source":"FE:src/router/claim.routes.ts:17","route":"/claim/detail/:id","verified":false},{"id":"screen:modules/claim/views/ClaimDetail.vue","type":"screen","name":"ClaimDetail.vue","source":"FE:src/router/claim.routes.ts:17","verified":false},{"id":"menu:M001","type":"menu","name":"대시보드","source":"FE:src/router/claim.routes.ts:24","outside":true,"route":"/dashboard","verified":false},{"id":"screen:Dashboard.vue","type":"screen","name":"Dashboard.vue","source":"FE:src/router/claim.routes.ts:24","outside":true,"verified":false},{"id":"component:modules/claim/components/ClaimGrid.vue","type":"component","name":"ClaimGrid.vue","source":"FE:src/modules/claim/views/ClaimList.vue:4","verified":false},{"id":"component:modules/claim/components/ClaimMemoPopup.vue","type":"component","name":"ClaimMemoPopup.vue","source":"FE:src/modules/claim/views/ClaimDetail.vue:5","verified":false}],"edges":[{"from":"sql:ClaimMapper.selectClaims","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"from":"sql:ClaimMapper.selectClaims","to":"table:TB_CLAIM_ITEM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:11","verified":false},{"from":"sql:ClaimMapper.selectOne","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:17","verified":false},{"from":"sql:ClaimMapper.upsertClaim","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:22","verified":false},{"from":"sql:ClaimMapper.updateStatus","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:29","verified":false},{"from":"sql:ClaimMapper.insertHist","to":"table:TB_CLAIM_HIST","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:33","verified":false},{"from":"sql:ClaimMapper.deleteClaim","to":"table:TB_CLAIM","type":"writes","source":"BE:src/main/resources/mapper/claim/ClaimMapper.xml:37","verified":false},{"from":"sql:CodeMapper.selectCodes","to":"table:TB_CODE","type":"reads","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:4","verified":false},{"from":"sql:CodeMapper.countCode","to":"table:TB_CODE","type":"reads","source":"BE:src/main/resources/mapper/common/CodeMapper.xml:7","verified":false},{"from":"sql:ClaimStatMapper.summary","to":"table:TB_CLAIM","type":"reads","source":"BE:src/main/java/com/sample/claim/ClaimStatMapper.java:6","verified":false},{"from":"api:GET /api/claims","to":"service:ClaimFacade.list","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:13","verified":false},{"from":"service:ClaimFacade.list","to":"service:ClaimService.findClaims","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:11","verified":false},{"from":"service:ClaimService.findClaims","to":"sql:ClaimMapper.selectClaims","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:12","verified":false},{"from":"api:GET /api/claims/{id}","to":"service:ClaimService.findOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:18","verified":false},{"from":"service:ClaimService.findOne","to":"sql:ClaimMapper.selectOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:17","verified":false},{"from":"api:POST /api/claims/save","to":"service:ClaimFacade.save","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:23","verified":false},{"from":"service:ClaimFacade.save","to":"service:ClaimService.save","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:16","verified":false},{"from":"service:ClaimService.save","to":"sql:ClaimMapper.upsertClaim","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:23","verified":false},{"from":"service:ClaimService.save","to":"sql:ClaimMapper.insertHist","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:46","verified":false},{"from":"service:ClaimFacade.save","to":"service:CodeService.exists","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimFacade.java:20","verified":false},{"from":"service:CodeService.exists","to":"sql:CodeMapper.countCode","type":"calls","source":"BE:src/main/java/com/sample/common/CodeService.java:13","verified":false},{"from":"api:PUT /api/claims/approve","to":"service:ClaimService.approve","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:28","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.updateStatus","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:30","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.selectOne","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:31","verified":false},{"from":"service:ClaimService.approve","to":"sql:ClaimMapper.insertHist","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:46","verified":false},{"from":"api:DELETE /api/claims/{id}","to":"service:ClaimService.remove","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:33","verified":false},{"from":"service:ClaimService.remove","to":"sql:ClaimMapper.deleteClaim","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:37","verified":false},{"from":"api:GET /api/claims/summary","to":"service:ClaimService.summary","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimController.java:38","verified":false},{"from":"service:ClaimService.summary","to":"sql:ClaimStatMapper.summary","type":"calls","source":"BE:src/main/java/com/sample/claim/ClaimServiceImpl.java:42","verified":false},{"from":"api:GET /api/common/codes","to":"service:CodeService.list","type":"calls","source":"BE:src/main/java/com/sample/common/CodeController.java:11","verified":false},{"from":"service:CodeService.list","to":"sql:CodeMapper.selectCodes","type":"calls","source":"BE:src/main/java/com/sample/common/CodeService.java:9","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:GET /api/common/codes","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:16","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:DELETE /api/claims/{id}","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:13","indirect":true,"verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"api:GET /api/claims","type":"calls","source":"FE:src/modules/claim/views/ClaimList.vue:13","indirect":true,"verified":false},{"from":"component:modules/claim/components/ClaimGrid.vue","to":"api:GET /api/claims/summary","type":"calls","source":"FE:src/modules/claim/components/ClaimGrid.vue:8","verified":false},{"from":"screen:modules/claim/views/ClaimList.vue","to":"component:modules/claim/components/ClaimGrid.vue","type":"uses","source":"FE:src/modules/claim/views/ClaimList.vue:4","verified":false},{"from":"menu:M210","to":"screen:modules/claim/views/ClaimList.vue","type":"opens","source":"FE:src/router/claim.routes.ts:11","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:POST /api/claims/save","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:16","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:PUT /api/claims/approve","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:17","verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"api:GET /api/claims/{id}","type":"calls","source":"FE:src/modules/claim/views/ClaimDetail.vue:14","indirect":true,"verified":false},{"from":"screen:modules/claim/views/ClaimDetail.vue","to":"component:modules/claim/components/ClaimMemoPopup.vue","type":"uses","source":"FE:src/modules/claim/views/ClaimDetail.vue:5","verified":false},{"from":"menu:M211","to":"screen:modules/claim/views/ClaimDetail.vue","type":"opens","source":"FE:src/router/claim.routes.ts:17","verified":false},{"from":"screen:Dashboard.vue","to":"api:GET /api/claims/summary","type":"calls","source":"FE:src/views/Dashboard.vue:7","verified":false},{"from":"menu:M001","to":"screen:Dashboard.vue","type":"opens","source":"FE:src/router/claim.routes.ts:24","verified":false}],"pages":{"index.md":"# 위키 목차\n\n- 마지막 갱신: {YYYY-MM-DD}\n\n## 진행 현황\n\n| 구분 | 전체 | 초안 | 확인됨 | 갱신 필요 |\n|---|---|---|---|---|\n| 메뉴 | 0 | 0 | 0 | 0 |\n| 테이블 | 0 | 0 | 0 | 0 |\n| 역할 | 0 | 0 | 0 | 0 |\n\n## 메뉴\n\n| 메뉴 | 업무 영역 | 페이지 | 상태 |\n|---|---|---|---|\n\n## 테이블\n\n| 테이블 | 한글명 | 페이지 | 상태 |\n|---|---|---|---|\n\n## 역할\n\n| 역할 | 페이지 | 상태 |\n|---|---|---|\n\n## 아직 페이지가 없는 메뉴\n\n{진단이나 추출로 찾았지만 정리하지 않은 메뉴. 정리하면 위 표로 옮긴다.}\n"}}</script>
 <script>
 'use strict'
 const D = JSON.parse(document.getElementById('data').textContent)
-const TYPES = [['menu', '메뉴'], ['screen', '화면'], ['api', 'API'], ['service', '서비스'], ['sql', 'SQL'], ['table', '테이블']]
+const PAGES = D.pages || {}
+const TYPES = [['menu', '메뉴'], ['screen', '화면'], ['component', '컴포넌트'], ['api', 'API'], ['service', '서비스'], ['sql', 'SQL'], ['table', '테이블']]
 const TNAME = Object.fromEntries(TYPES); TNAME.role = '역할'
-const COL = Object.fromEntries(TYPES.map((t, i) => [t[0], i]))
+const COLS = ['menu', 'screen', 'component1', 'component2', 'component3', 'api', 'service', 'sql', 'table']
+const COLNAME = { component1: '컴포넌트', component2: '컴포넌트 2단계', component3: '컴포넌트 3단계 이상' }
 const css = (v) => `var(--${v})`
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const byId = new Map(D.nodes.map((n) => [n.id, n]))
-const out = new Map(), inn = new Map(), grants = new Map()
+const isType = (id, t) => byId.get(id)?.type === t
+
+// ---------- 테마 ----------
+try { const t = localStorage.getItem('atlas-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
+$('bTheme').onclick = () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const next = cur === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = next
+  try { localStorage.setItem('atlas-theme', next) } catch (e) {}
+}
+
+// ---------- 그래프 ----------
+// 원본 연결(펼침)과, 컴포넌트를 화면으로 접은 연결 두 벌을 만든다
+const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v)
+const grants = new Map(), fullOut = new Map(), fullIn = new Map()
 for (const e of D.edges) {
   if (!byId.has(e.from) || !byId.has(e.to)) continue
-  if (e.type === 'grants') { if (!grants.has(e.to)) grants.set(e.to, []); grants.get(e.to).push(e); continue }
-  if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e)
-  if (!inn.has(e.to)) inn.set(e.to, []); inn.get(e.to).push(e)
+  if (e.type === 'grants') { push(grants, e.to, e); continue }
+  push(fullOut, e.from, e); push(fullIn, e.to, e)
 }
+const kids = (id) => (fullOut.get(id) || []).filter((e) => e.type === 'uses').map((e) => e.to)
+const ownersMemo = new Map()
+function owners(id) { // 이 컴포넌트를 (거쳐서라도) 쓰는 화면들
+  if (ownersMemo.has(id)) return ownersMemo.get(id)
+  const out = new Set(), seen = new Set([id]), st = [id]
+  while (st.length) { const c = st.pop(); for (const e of fullIn.get(c) || []) { if (e.type !== 'uses' || seen.has(e.from)) continue; seen.add(e.from); if (isType(e.from, 'component')) st.push(e.from); else out.add(e.from) } }
+  ownersMemo.set(id, out); return out
+}
+const foldOut = new Map(), foldIn = new Map()
+{
+  const seen = new Set()
+  const add = (e, from) => { const k = `${from}|${e.to}|${e.type}`; if (seen.has(k)) return; seen.add(k); const x = from === e.from ? e : { ...e, from, folded: e.from }; push(foldOut, from, x); push(foldIn, e.to, x) }
+  for (const es of fullOut.values()) for (const e of es) {
+    if (e.type === 'uses' && isType(e.to, 'component')) continue
+    if (isType(e.from, 'component')) { for (const s of owners(e.from)) add(e, s) } else add(e, e.from)
+  }
+}
+let expanded = false
+const outOf = (id) => (expanded ? fullOut : foldOut).get(id) || []
+const inOf = (id) => (expanded ? fullIn : foldIn).get(id) || []
+const walk = (start, next, key) => { const seen = new Set(), st = [start]; while (st.length) { const c = st.pop(); for (const e of next(c)) if (!seen.has(e[key])) { seen.add(e[key]); st.push(e[key]) } } return seen }
+const desc = (id) => walk(id, outOf, 'to'), anc = (id) => walk(id, inOf, 'from')
+const fullDesc = (id) => walk(id, (x) => fullOut.get(x) || [], 'to'), fullAnc = (id) => walk(id, (x) => fullIn.get(x) || [], 'from')
+const compCount = (id) => [...walk(id, (x) => (fullOut.get(x) || []).filter((e) => e.type === 'uses'), 'to')].length
 // 서비스·SQL·API는 id에서 이름을 만든다. 손으로 정리한 데이터와 자동 추출 데이터의 표시가 같아진다
 const label = (n) => ['api', 'service', 'sql'].includes(n.type) ? n.id.slice(n.type.length + 1) : n.name
-const walk = (start, map, key) => { const seen = new Set(); const st = [start]; while (st.length) { const c = st.pop(); for (const e of map.get(c) || []) if (!seen.has(e[key])) { seen.add(e[key]); st.push(e[key]) } } return seen }
-const desc = (id) => walk(id, out, 'to'), anc = (id) => walk(id, inn, 'from')
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-const $ = (id) => document.getElementById(id)
 
-// 머리말
-const cnt = (t) => D.nodes.filter((n) => n.type === t).length
-const ver = D.edges.filter((e) => e.verified && e.type !== 'grants').length, all = D.edges.filter((e) => e.type !== 'grants').length
+// ---------- 머리말 ----------
 const hasOut = D.nodes.some((n) => n.outside)
+const cnt = (t) => D.nodes.filter((n) => n.type === t).length
 const mine = (t) => D.nodes.filter((n) => n.type === t && !n.outside).length
-$('meta').textContent = `${hasOut ? '담당 ' : ''}${TYPES.map(([t, k]) => `${k} ${mine(t)}`).join(' · ')} · 연결 ${all} (확인됨 ${ver}) · 생성 ${D.generated}`
-$('onlyWrap').style.display = hasOut ? '' : 'none'
-$('only').onchange = () => { drawTabs(); drawList() }
+const nEdges = D.edges.filter((e) => e.type !== 'grants'), nVer = nEdges.filter((e) => e.verified).length
+$('meta').textContent = `${hasOut ? '담당 ' : ''}${TYPES.filter(([t]) => cnt(t)).map(([t, k]) => `${k} ${mine(t)}`).join(' · ')} · 연결 ${nEdges.length} (확인됨 ${nVer}) · 생성 ${D.generated}`
+$('onlyWrap').style.display = $('outLegend').style.display = hasOut ? '' : 'none'
+$('expWrap').style.display = cnt('component') ? '' : 'none'
 const listed = (n) => !hasOut || !$('only').checked || !n.outside
 
 // ---------- 왼쪽 목록 ----------
@@ -161,81 +220,88 @@ function drawTabs() {
 }
 function drawList() {
   const q = $('q').value.trim().toLowerCase()
-  const rows = D.nodes.filter((n) => n.type === tab && listed(n) && (!q || (label(n) + ' ' + n.id).toLowerCase().includes(q)))
-    .sort((a, b) => label(a).localeCompare(label(b), 'ko'))
+  const rows = D.nodes.filter((n) => n.type === tab && listed(n) && (!q || (label(n) + ' ' + n.id).toLowerCase().includes(q))).sort((a, b) => label(a).localeCompare(label(b), 'ko'))
   const MAX = 300
   $('list').innerHTML = rows.slice(0, MAX).map((n) => {
-    const c = n.type === 'table' ? [...anc(n.id)].filter((x) => byId.get(x).type === 'menu').length + ' 메뉴' : n.type === 'menu' ? [...desc(n.id)].filter((x) => byId.get(x).type === 'table').length + ' 테이블' : ''
+    const c = n.type === 'table' ? [...fullAnc(n.id)].filter((x) => isType(x, 'menu')).length + ' 메뉴'
+      : n.type === 'menu' ? [...fullDesc(n.id)].filter((x) => isType(x, 'table')).length + ' 테이블'
+      : n.type === 'screen' && compCount(n.id) ? '조각 ' + compCount(n.id) : ''
     return `<button class="item${n.id === root ? ' on' : ''}${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${n.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${c}</span></button>`
   }).join('') + (rows.length > MAX ? `<div class="more">${rows.length - MAX}개 더 있다. 이름으로 좁힌다.</div>` : '') + (rows.length ? '' : '<div class="more">없음</div>')
 }
 $('tabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; drawTabs(); drawList() } }
 $('q').oninput = drawList
+$('only').onchange = () => { drawTabs(); drawList() }
+$('expand').onchange = () => { expanded = $('expand').checked; if (root && !expanded && isType(root, 'component')) root = [...owners(root)][0] || root; sel = root; draw(); fit(); if (sel) detail(sel) }
 $('list').onclick = (e) => { const b = e.target.closest('.item'); if (b) focus(b.dataset.id) }
 
 // ---------- 가운데 그림 ----------
-const W = 178, H = 30, GX = 36, GY = 9, TOP = 30
-let pos = new Map(), shown = new Set(), view = { x: 20, y: 10, k: 1 }
+const W = 178, H = 30, GX = 36, GY = 9, TOP = 30, MAXCOL = 60
+let pos = new Map(), shown = new Set(), hiddenCount = new Map(), view = { x: 20, y: 10, k: 1 }
 function layout(id) {
   shown = new Set([id, ...desc(id), ...anc(id)])
-  const cols = TYPES.map(() => [])
-  for (const x of shown) { const c = COL[byId.get(x).type]; if (c !== undefined) cols[c].push(x) }
-  cols.forEach((c) => c.sort((a, b) => label(byId.get(a)).localeCompare(label(byId.get(b)), 'ko')))
-  const idx = new Map()
-  const place = () => cols.forEach((c) => c.forEach((x, i) => idx.set(x, i)))
+  // 컴포넌트의 깊이 (화면에서 몇 단계 아래인지)
+  const depth = new Map(), q = [...shown].filter((x) => isType(x, 'screen')).map((x) => [x, 0])
+  while (q.length) { const [c, d] = q.shift(); for (const k of kids(c)) if (shown.has(k) && isType(k, 'component') && !depth.has(k)) { depth.set(k, d + 1); q.push([k, d + 1]) } }
+  const colOf = (x) => { const t = byId.get(x).type; return t === 'component' ? 'component' + Math.min(depth.get(x) || 1, 3) : t }
+  const cols = Object.fromEntries(COLS.map((c) => [c, []]))
+  for (const x of shown) if (cols[colOf(x)]) cols[colOf(x)].push(x)
+  // 상자가 너무 많은 열은 기준 항목에 가까운 것만 남긴다
+  hiddenCount = new Map()
+  const dist = new Map([[id, 0]]), bq = [id]
+  while (bq.length) { const c = bq.shift(); for (const e of [...outOf(c), ...inOf(c)]) { const o = e.from === c ? e.to : e.from; if (shown.has(o) && !dist.has(o)) { dist.set(o, dist.get(c) + 1); bq.push(o) } } }
+  for (const c of COLS) if (cols[c].length > MAXCOL) {
+    cols[c].sort((a, b) => (dist.get(a) ?? 99) - (dist.get(b) ?? 99) || label(byId.get(a)).localeCompare(label(byId.get(b)), 'ko'))
+    hiddenCount.set(c, cols[c].length - MAXCOL)
+    for (const x of cols[c].splice(MAXCOL)) shown.delete(x)
+  }
+  const used = COLS.filter((c) => cols[c].length)
+  used.forEach((c) => cols[c].sort((a, b) => label(byId.get(a)).localeCompare(label(byId.get(b)), 'ko')))
+  const idx = new Map(), place = () => used.forEach((c) => cols[c].forEach((x, i) => idx.set(x, i)))
   place()
-  for (let pass = 0; pass < 3; pass++) { // 앞 열과 뒤 열의 평균 위치로 정렬해 선이 덜 엇갈리게
-    for (const dir of [inn, out]) {
-      for (const c of dir === inn ? cols : [...cols].reverse()) {
-        const score = (x) => { const es = (dir.get(x) || []).map((e) => idx.get(dir === inn ? e.from : e.to)).filter((v) => v !== undefined); return es.length ? es.reduce((a, b) => a + b, 0) / es.length : idx.get(x) }
-        const s = new Map(c.map((x) => [x, score(x)])); c.sort((a, b) => s.get(a) - s.get(b)); place()
-      }
-    }
+  for (let pass = 0; pass < 3; pass++) for (const dir of ['in', 'out']) for (const c of dir === 'in' ? used : [...used].reverse()) { // 선이 덜 엇갈리게
+    const score = (x) => { const es = (dir === 'in' ? inOf(x).map((e) => e.from) : outOf(x).map((e) => e.to)).map((y) => idx.get(y)).filter((v) => v !== undefined); return es.length ? es.reduce((a, b) => a + b, 0) / es.length : idx.get(x) }
+    const s = new Map(cols[c].map((x) => [x, score(x)])); cols[c].sort((a, b) => s.get(a) - s.get(b)); place()
   }
   pos = new Map()
-  const used = cols.map((c, i) => c.length ? i : -1).filter((i) => i >= 0)
-  const tallest = Math.max(...cols.map((c) => c.length))
-  used.forEach((ci, k) => cols[ci].forEach((x, i) => {
-    const offset = (tallest - cols[ci].length) * (H + GY) / 2
-    pos.set(x, { x: k * (W + GX), y: TOP + offset + i * (H + GY), col: ci })
-  }))
+  const tallest = Math.max(...used.map((c) => cols[c].length + (hiddenCount.has(c) ? 1 : 0)))
+  used.forEach((c, k) => {
+    const len = cols[c].length + (hiddenCount.has(c) ? 1 : 0), off = (tallest - len) * (H + GY) / 2
+    cols[c].forEach((x, i) => pos.set(x, { x: k * (W + GX), y: TOP + off + i * (H + GY), col: c }))
+    if (hiddenCount.has(c)) pos.set('__more:' + c, { x: k * (W + GX), y: TOP + off + cols[c].length * (H + GY), col: c, more: hiddenCount.get(c) })
+  })
   return used
 }
-function clip(s, n = 23) { return s.length > n ? s.slice(0, n - 1) + '…' : s }
+const clip = (s, n = 23) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 function draw() {
   if (!root) return
   const used = layout(root)
-  const ns = 'http://www.w3.org/2000/svg'
   let eh = '', nh = ''
-  used.forEach((ci, k) => { nh += `<text class="colhead" x="${k * (W + GX)}" y="14">${TYPES[ci][1].toUpperCase()}  ${[...pos.values()].filter((p) => p.col === ci).length}</text>` })
-  for (const x of shown) for (const e of out.get(x) || []) {
-    if (!shown.has(e.to)) continue
+  used.forEach((c, k) => { const n = [...pos.values()].filter((p) => p.col === c && !p.more).length + (hiddenCount.get(c) || 0); nh += `<text class="colhead" x="${k * (W + GX)}" y="14">${COLNAME[c] || TNAME[c]}  ${n}</text>` })
+  for (const x of shown) for (const e of outOf(x)) {
     const a = pos.get(e.from), b = pos.get(e.to); if (!a || !b) continue
     const color = e.type === 'reads' ? 'read' : e.type === 'writes' ? 'write' : 'call'
     let d
-    if (a.x === b.x) { const x0 = a.x, y1 = a.y + H / 2, y2 = b.y + H / 2; d = `M${x0},${y1} C${x0 - 34},${y1} ${x0 - 34},${y2} ${x0},${y2}` } // 같은 열: 왼쪽으로 도는 선
+    if (a.x === b.x) { const x0 = a.x, y1 = a.y + H / 2, y2 = b.y + H / 2; d = `M${x0},${y1} C${x0 - 30},${y1} ${x0 - 30},${y2} ${x0},${y2}` }
     else { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}` }
-    eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${e.indirect ? ' (스토어·컴포저블 경유)' : ''} · ${esc(e.source)}</title></path>`
+    const note = [e.indirect ? '스토어·컴포저블 경유' : '', e.folded ? `컴포넌트 ${label(byId.get(e.folded))} 에서` : ''].filter(Boolean).join(', ')
+    eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${note ? ' (' + esc(note) + ')' : ''} · ${esc(e.source)}</title></path>`
   }
   for (const [x, p] of pos) {
-    const n = byId.get(x)
-    nh += `<g class="node${n.verified ? '' : ' cand'}${x === root ? ' root' : ''}${n.outside ? ' out' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n)))}</text><title>${esc(n.id)}</title></g>`
+    if (p.more) { nh += `<g class="node more" transform="translate(${p.x},${p.y})"><rect width="${W}" height="${H}"></rect><text x="10" y="19">… 외 ${p.more}개 (목록에서 고른다)</text></g>`; continue }
+    const n = byId.get(x), cc = !expanded && n.type === 'screen' ? compCount(x) : 0
+    nh += `<g class="node${n.verified ? '' : ' cand'}${x === root ? ' root' : ''}${n.outside ? ' out' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n), cc ? 17 : 23))}${cc ? `<tspan fill="${css('sub')}" font-size="11">  조각 ${cc}</tspan>` : ''}</text><title>${esc(n.id)}</title></g>`
   }
   $('edges').innerHTML = eh; $('nodes').innerHTML = nh
   $('hint').style.display = 'none'
   highlight()
 }
 function highlight() {
-  const keep = sel ? new Set([sel, ...desc(sel), ...anc(sel)]) : null
-  for (const g of $('nodes').querySelectorAll('.node')) {
-    g.classList.toggle('dim', !!keep && !keep.has(g.dataset.id)); g.classList.toggle('sel', g.dataset.id === sel)
-  }
-  for (const p of $('edges').children) {
-    const on = !keep || (keep.has(p.dataset.f) && keep.has(p.dataset.t))
-    p.classList.toggle('dim', !on); p.classList.toggle('hl', !!keep && on)
-  }
+  const keep = sel && pos.has(sel) ? new Set([sel, ...desc(sel), ...anc(sel)]) : null
+  for (const g of $('nodes').querySelectorAll('.node[data-id]')) { g.classList.toggle('dim', !!keep && !keep.has(g.dataset.id)); g.classList.toggle('sel', g.dataset.id === sel) }
+  for (const p of $('edges').children) { const on = !keep || (keep.has(p.dataset.f) && keep.has(p.dataset.t)); p.classList.toggle('dim', !on); p.classList.toggle('hl', !!keep && on) }
 }
-function apply() { $('view').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`) }
+const apply = () => $('view').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`)
 function fit() {
   if (!pos.size) return
   const r = $('svg').getBoundingClientRect(), xs = [...pos.values()]
@@ -255,73 +321,125 @@ function zoom(f, cx, cy) {
   const k = Math.max(0.15, Math.min(3, view.k * f))
   view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; apply()
 }
+function cover(which) { for (const c of ['matrix', 'page']) $(c).style.display = c === which ? 'block' : 'none'; $('bMatrix').textContent = which ? '그림으로' : '메뉴×테이블 표' }
 function focus(id) {
   if (!byId.has(id)) return
-  root = id; sel = id; tab = COL[byId.get(id).type] !== undefined ? byId.get(id).type : tab
-  $('matrix').style.display = 'none'; $('bMatrix').textContent = '메뉴×테이블 표'
-  drawTabs(); drawList(); draw(); fit(); detail(id)
+  if (isType(id, 'component') && !expanded) { expanded = true; $('expand').checked = true } // 컴포넌트를 고르면 펼쳐서 보여준다
+  root = id; sel = id; tab = byId.get(id).type
+  cover(null); drawTabs(); drawList(); draw(); fit(); detail(id)
 }
 const svg = $('svg'); let drag = null, moved = false
 svg.addEventListener('wheel', (e) => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top) }, { passive: false })
 svg.addEventListener('pointerdown', (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y }; moved = false })
 window.addEventListener('pointermove', (e) => { if (!drag) return; const nx = e.clientX - drag.x, ny = e.clientY - drag.y; if (Math.abs(nx - view.x) + Math.abs(ny - view.y) > 3) { moved = true; svg.classList.add('drag') } view.x = nx; view.y = ny; apply() })
 window.addEventListener('pointerup', () => { drag = null; svg.classList.remove('drag') })
-svg.addEventListener('click', (e) => { if (moved) return; const g = e.target.closest('.node'); sel = g ? g.dataset.id : root; highlight(); if (sel) detail(sel) })
-svg.addEventListener('dblclick', (e) => { const g = e.target.closest('.node'); if (g) focus(g.dataset.id) })
-svg.addEventListener('keydown', (e) => { const g = e.target.closest?.('.node'); if (g && e.key === 'Enter') focus(g.dataset.id) })
+svg.addEventListener('click', (e) => { if (moved) return; const g = e.target.closest('.node[data-id]'); sel = g ? g.dataset.id : root; highlight(); if (sel) detail(sel) })
+svg.addEventListener('dblclick', (e) => { const g = e.target.closest('.node[data-id]'); if (g) focus(g.dataset.id) })
+svg.addEventListener('keydown', (e) => { const g = e.target.closest?.('.node[data-id]'); if (g && e.key === 'Enter') focus(g.dataset.id) })
 $('bIn').onclick = () => zoom(1.25); $('bOut').onclick = () => zoom(0.8); $('bFit').onclick = fit
 window.addEventListener('resize', fit)
 
 // ---------- 오른쪽 정보 ----------
-function rel(title, edges, key) {
-  if (!edges.length) return ''
-  const kind = { opens: '열기', calls: '호출', reads: '조회', writes: '변경' }
-  return `<h3>${title} (${edges.length})</h3><div class="rel">` + edges.map((e) => { const n = byId.get(e[key]); return `<button class="item" data-id="${esc(n.id)}"><span class="dot${e.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span><span class="c">${kind[e.type] || e.type}${e.indirect ? ' · 간접' : ''}</span></button>` }).join('') + '</div>'
+const item = (n, right = '', v = n.verified) => `<button class="item${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${v ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${right}</span></button>`
+function rel(title, es, key) {
+  if (!es.length) return ''
+  const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
+  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 200).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 200 ? `<div class="more">외 ${es.length - 200}개</div>` : '') + '</div>'
+}
+function tree(id) { // 컴포넌트 트리 (들여쓰기)
+  let out = '', count = 0
+  const go = (x, depth, path) => {
+    for (const k of kids(x).sort((a, b) => label(byId.get(a)).localeCompare(label(byId.get(b)), 'ko'))) {
+      if (++count > 300) return
+      const n = byId.get(k), api = (fullOut.get(k) || []).filter((e) => isType(e.to, 'api')).length
+      out += `<div style="padding-left:${depth * 14}px">${item(n, path.has(k) ? '순환' : api ? `API ${api}` : '')}</div>`
+      if (!path.has(k) && depth < 10) go(k, depth + 1, new Set([...path, k]))
+    }
+  }
+  go(id, 0, new Set([id]))
+  return count ? `<h3>컴포넌트 트리 (${Math.min(count, 300)}${count > 300 ? '+' : ''})</h3><div class="rel">${out}</div>` : ''
 }
 function detail(id) {
   const n = byId.get(id); if (!n) return
   let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '자동 추출 후보'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}</div><h2>${esc(label(n))}</h2>`
   if (n.route) h += `<div class="empty">화면 주소 ${esc(n.route)}</div>`
-  h += `<h3>출처</h3><code>${esc(n.source)}</code>`
-  if (n.page) h += `<h3>위키 페이지</h3><a href="${esc(n.page)}">${esc(n.page)}</a>`
+  h += `<h3>출처</h3><code class="src">${esc(n.source)}</code>`
+  if (n.page) h += `<h3>위키 페이지</h3>` + (PAGES[n.page] ? `<button class="btn" data-page="${esc(n.page)}">페이지 읽기 — ${esc(n.page)}</button>` : `<span class="empty">${esc(n.page)} (내용이 담기지 않았다)</span>`)
   if (n.type === 'menu') {
     const g = grants.get(id) || []
-    h += `<h3>역할별 권한 (${g.length})</h3>` + (g.length ? `<table><tr><th>역할</th><th>조회</th><th>변경</th><th>삭제</th></tr>${g.map((e) => `<tr><td>${esc(byId.get(e.from).id.slice(5))}</td><td>${e.read ? 'O' : '-'}</td><td>${e.write ? 'O' : '-'}</td><td>${e.delete ? 'O' : '-'}</td></tr>`).join('')}</table>` : '<div class="empty">권한 데이터 없음</div>')
-    const d = [...desc(id)].map((x) => byId.get(x)).filter((x) => x.type === 'table')
-    h += `<h3>닿는 테이블 (${d.length})</h3><div class="rel">${d.map((t) => `<button class="item" data-id="${esc(t.id)}"><span class="dot${t.verified ? ' v' : ''}" style="color:${css('table')}"></span><span class="n">${esc(t.name)}</span></button>`).join('') || '<div class="empty">없음</div>'}</div>`
+    h += `<h3>역할별 권한 (${g.length})</h3>` + (g.length ? `<table><tr><th>역할</th><th>조회</th><th>변경</th><th>삭제</th></tr>${g.map((e) => `<tr><td>${esc(e.from.slice(5))}</td><td>${e.read ? 'O' : '-'}</td><td>${e.write ? 'O' : '-'}</td><td>${e.delete ? 'O' : '-'}</td></tr>`).join('')}</table>` : '<div class="empty">권한 데이터 없음</div>')
+    const d = [...fullDesc(id)].map((x) => byId.get(x)).filter((x) => x.type === 'table')
+    h += `<h3>닿는 테이블 (${d.length})</h3><div class="rel">${d.map((t) => item(t)).join('') || '<div class="empty">없음</div>'}</div>`
   }
-  if (n.type === 'table') {
-    const m = [...anc(id)].map((x) => byId.get(x)).filter((x) => x.type === 'menu')
-    h += `<h3>이 테이블을 쓰는 메뉴 (${m.length})</h3><div class="rel">${m.map((t) => `<button class="item" data-id="${esc(t.id)}"><span class="dot${t.verified ? ' v' : ''}" style="color:${css('menu')}"></span><span class="n">${esc(label(t))}</span></button>`).join('') || '<div class="empty">어느 메뉴에서도 닿지 않는다</div>'}</div>`
+  if (n.type === 'screen' || n.type === 'component') h += tree(id)
+  if (n.type === 'component') { const o = [...owners(id)].map((x) => byId.get(x)); h += `<h3>이 컴포넌트를 쓰는 화면 (${o.length})</h3><div class="rel">${o.map((t) => item(t)).join('') || '<div class="empty">없음</div>'}</div>` }
+  if (n.type === 'table' || n.type === 'api' || n.type === 'sql') {
+    const m = [...fullAnc(id)].map((x) => byId.get(x)).filter((x) => x.type === 'menu')
+    h += `<h3>이것을 쓰는 메뉴 (${m.length})</h3><div class="rel">${m.slice(0, 200).map((t) => item(t)).join('') || '<div class="empty">어느 메뉴에서도 닿지 않는다</div>'}</div>`
   }
-  h += rel('여기서 나가는 연결', out.get(id) || [], 'to') + rel('여기로 들어오는 연결', inn.get(id) || [], 'from')
+  h += rel('여기서 나가는 연결', fullOut.get(id) || [], 'to') + rel('여기로 들어오는 연결', fullIn.get(id) || [], 'from')
   $('right').innerHTML = h
 }
-$('right').onclick = (e) => { const b = e.target.closest('.item'); if (b) focus(b.dataset.id) }
+$('right').onclick = (e) => { const p = e.target.closest('[data-page]'); if (p) return showPage(p.dataset.page); const b = e.target.closest('.item'); if (b) focus(b.dataset.id) }
+
+// ---------- 위키 페이지 읽기 (간단한 마크다운 표시) ----------
+function inline(s) {
+  return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => (/\.md(#.*)?$/.test(u) ? `<a data-md="${u}">${t}</a>` : `${t} <span class="empty">(${u})</span>`))
+}
+function md(text) {
+  const L = text.replace(/\r/g, '').split('\n'); let h = '', i = 0
+  const cells = (l) => l.replace(/^\s*\||\|\s*$/g, '').split(/(?<!\\)\|/).map((c) => c.trim())
+  while (i < L.length) {
+    const l = L[i]
+    if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; h += `<pre><code>${esc(b.join('\n'))}</code></pre>`; continue }
+    const hd = l.match(/^(#{1,4})\s+(.*)$/); if (hd) { h += `<h${hd[1].length}>${inline(hd[2])}</h${hd[1].length}>`; i++; continue }
+    if (/^\s*\|/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(L[i + 1] || '')) {
+      h += `<table><thead><tr>${cells(l).map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>`; i += 2
+      while (i < L.length && /^\s*\|/.test(L[i])) h += `<tr>${cells(L[i++]).map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`
+      h += '</tbody></table>'; continue
+    }
+    if (/^\s*[-*]\s+/.test(l)) { h += '<ul>'; while (i < L.length && /^\s*[-*]\s+/.test(L[i])) { const m = L[i].match(/^(\s*)[-*]\s+(.*)$/); h += `<li style="margin-left:${Math.floor(m[1].length / 2) * 16}px">${inline(m[2])}</li>`; i++ } h += '</ul>'; continue }
+    if (!l.trim()) { i++; continue }
+    const p = []; while (i < L.length && L[i].trim() && !/^(#{1,4}\s|```|\s*[-*]\s+|\s*\|)/.test(L[i])) p.push(L[i++]); h += `<p>${p.map(inline).join('<br>')}</p>`
+  }
+  return h
+}
+let curPage = null
+function showPage(p) {
+  if (!PAGES[p]) return
+  curPage = p
+  $('page').innerHTML = `<div class="bar"><button class="btn" id="pClose">← 그림으로</button><span>${esc(p)}</span>${PAGES['index.md'] && p !== 'index.md' ? '<button class="btn" data-md="/index.md">목차</button>' : ''}</div><article>${md(PAGES[p])}</article>`
+  cover('page'); $('page').scrollTop = 0
+}
+$('page').onclick = (e) => {
+  if (e.target.id === 'pClose') return cover(null)
+  const a = e.target.closest('[data-md]'); if (!a) return
+  const u = a.dataset.md.replace(/#.*$/, ''), base = u.startsWith('/') ? [] : curPage.split('/').slice(0, -1)
+  for (const s of u.split('/')) { if (s === '..') base.pop(); else if (s && s !== '.') base.push(s) }
+  showPage(base.join('/'))
+}
 
 // ---------- 메뉴×테이블 표 ----------
 function matrix() {
   const menus = D.nodes.filter((n) => n.type === 'menu' && listed(n)).sort((a, b) => label(a).localeCompare(label(b), 'ko'))
-  const use = new Map() // 메뉴 -> 테이블 -> R/W
-  const tset = new Map()
+  const use = new Map(), tset = new Map()
   for (const m of menus) {
-    const mine = new Map(); const reach = new Set([m.id, ...desc(m.id)])
-    for (const x of reach) for (const e of out.get(x) || []) if (e.type === 'reads' || e.type === 'writes') {
-      const cur = mine.get(e.to) || ''; const add = e.type === 'reads' ? 'R' : 'W'
-      if (!cur.includes(add)) mine.set(e.to, (cur + add).split('').sort().join(''))
-      tset.set(e.to, (tset.get(e.to) || 0) + 1)
+    const mineT = new Map()
+    for (const x of [m.id, ...fullDesc(m.id)]) for (const e of fullOut.get(x) || []) if (e.type === 'reads' || e.type === 'writes') {
+      const cur = mineT.get(e.to) || '', add = e.type === 'reads' ? 'R' : 'W'
+      if (!cur.includes(add)) { mineT.set(e.to, (cur + add).split('').sort().join('')); if (!cur) tset.set(e.to, (tset.get(e.to) || 0) + 1) }
     }
-    use.set(m.id, mine)
+    use.set(m.id, mineT)
   }
-  const tables = [...tset.keys()].sort((a, b) => tset.get(b) - tset.get(a) || a.localeCompare(b)).slice(0, 80)
-  const rows = menus.slice(0, 200)
-  $('matrix').innerHTML = `<p>R 조회 · W 변경 · RW 둘 다. 자주 쓰이는 테이블이 왼쪽에 온다. 메뉴 ${rows.length}/${menus.length}개, 테이블 ${tables.length}/${tset.size}개. 이름을 누르면 그림으로 간다.</p><table><thead><tr><th></th>${tables.map((t) => `<th>${esc(byId.get(t).name)}</th>`).join('')}</tr></thead><tbody>${rows.map((m) => `<tr><th data-id="${esc(m.id)}">${esc(label(m))}</th>${tables.map((t) => { const v = use.get(m.id).get(t) || ''; return `<td class="${v.includes('W') ? 'w' : v ? 'r' : ''}">${v}</td>` }).join('')}</tr>`).join('')}</tbody></table>`
+  const tables = [...tset.keys()].sort((a, b) => tset.get(b) - tset.get(a) || a.localeCompare(b)).slice(0, 80), rows = menus.slice(0, 200)
+  $('matrix').innerHTML = `<p class="note">R 조회 · W 변경 · RW 둘 다. 자주 쓰이는 테이블이 왼쪽에 온다. 메뉴 ${rows.length}/${menus.length}개, 테이블 ${tables.length}/${tset.size}개. 이름을 누르면 그림으로 간다.</p><table><thead><tr><th></th>${tables.map((t) => `<th>${esc(byId.get(t).name)}</th>`).join('')}</tr></thead><tbody>${rows.map((m) => `<tr><th data-id="${esc(m.id)}">${esc(label(m))}</th>${tables.map((t) => { const v = use.get(m.id).get(t) || ''; return `<td class="${v.includes('W') ? 'w' : v ? 'r' : ''}">${v}</td>` }).join('')}</tr>`).join('')}</tbody></table>`
 }
-$('bMatrix').onclick = () => { const on = $('matrix').style.display !== 'block'; if (on) matrix(); $('matrix').style.display = on ? 'block' : 'none'; $('bMatrix').textContent = on ? '그림으로' : '메뉴×테이블 표' }
+$('bMatrix').onclick = () => { if ($('matrix').style.display === 'block' || $('page').style.display === 'block') return cover(null); matrix(); cover('matrix') }
 $('matrix').onclick = (e) => { const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
 
 drawTabs(); drawList()
-const first = D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0]
+const first = D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0] || D.nodes.find((n) => n.type === 'screen' && !n.outside) || D.nodes[0]
 if (first) focus(first.id)
 </script>
 </body>

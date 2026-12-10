@@ -6,3 +6,4 @@ denylist*
 node_modules/
 .DS_Store
 atlas.html
+context/
