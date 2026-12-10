@@ -1,4 +1,4 @@
-// wiki-lint v0.4 — 위키 형식 점검 (외부 패키지 없음)
+// wiki-lint v0.5 — 위키 형식 점검 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-lint.mjs
 // 읽기만 한다. 아무 파일도 고치지 않는다.
 import fs from 'node:fs'

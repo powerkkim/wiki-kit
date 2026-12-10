@@ -1,6 +1,6 @@
 # 업무 위키 작성 규칙
 
-- 키트 버전: v0.4 (2026-12-10)
+- 키트 버전: v0.5 (2026-12-10)
 
 이 폴더는 업무 시스템을 정리한 위키다. 너는 이 위키의 편집자이자 안내자다.
 
@@ -34,6 +34,8 @@
 | `tools/wiki-lint.mjs` | 형식 점검 도구 (Node.js) | 키트 |
 | `tools/wiki-extract.mjs` | 뼈대 추출 도구 (Node.js) | 키트 |
 | `tools/wiki-scan.mjs` | 밖으로 내보낼 파일의 고유 정보 검사 도구 (Node.js) | 키트 |
+| `tools/wiki-atlas.mjs`, `tools/atlas-template.html` | 시각화 화면 생성 도구 (Node.js) | 키트 |
+| `atlas.html` | 연결 데이터를 그림으로 보는 화면. 위키의 실제 내용이 들어 있다 | 도구가 덮어씀. 밖으로 내보내지 않음 |
 | `report/` | 키트 개선 보고 파일. 밖으로 나가는 유일한 파일 | `/wiki-report`가 만듦 |
 | `log.md` | 작업 이력, 확인 필요 목록, 답 못 한 질문 | AI가 추가 |
 | `config.local.md` | 이 회사 프로젝트의 고유 설정 | 진단 때 작성. 밖으로 내보내지 않음 |
