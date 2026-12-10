@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.4</title>
+<title>업무 아틀라스 v0.5</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -140,12 +140,23 @@
   .erd text { fill: var(--ink); font: 12px ui-monospace, Consolas, "D2Coding", monospace; } .erd text.ty { fill: var(--sub); font-size: 10.5px; }
   .erd text.w { fill: var(--write); } .erd path.jl { fill: none; stroke: var(--read); stroke-width: 1.6; }
   .erd rect.jc { fill: var(--read); opacity: 0.13; }
+  .miller { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; padding-bottom: 20px; }
+  .mcol { flex: none; width: 270px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; max-height: calc(100vh - 250px); overflow-y: auto; padding: 0 4px 6px; }
+  .mh { position: sticky; top: 0; background: var(--panel); font-weight: 600; font-size: 12px; padding: 8px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; z-index: 1; }
+  .mg { color: var(--sub); font-size: 11px; padding: 7px 8px 2px; }
+  details.card > summary { cursor: pointer; list-style-position: inside; }
+  details.card:not([open]) > summary { border-bottom: 0; }
+  .depth { display: flex; align-items: center; gap: 0; margin-right: 6px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+  .depth span { padding: 0 8px; color: var(--sub); font-size: 12px; }
+  .depth button { border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--sub); padding: 5px 9px; font-size: 12px; cursor: pointer; }
+  .depth button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+  .notice { position: absolute; left: 12px; top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; font-size: 12px; color: var(--sub); display: none; }
   @media (max-width: 900px) { main { grid-template-columns: 220px 1fr; } #right { display: none; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.4</small></h1>
+  <h1>업무 아틀라스<small>v0.5</small></h1>
   <div class="modes" id="modes"></div>
   <span class="meta" id="meta"></span>
   <div class="legend">
@@ -172,8 +183,11 @@
     <div id="page" class="cover"></div>
     <div id="flow" class="cover view"></div>
     <div id="impact" class="cover view"></div>
+    <div class="notice" id="notice"></div>
     <div id="erd" class="cover view"></div>
+    <div id="step" class="cover view"></div>
     <div class="tools">
+      <div class="depth" id="depth" title="고른 항목에서 몇 단계까지 그릴지"></div>
       <button class="btn" id="bMatrix" title="메뉴와 테이블의 조회·변경 관계를 표로 본다">메뉴×테이블 표</button>
       <button class="btn sq" id="bIn" title="확대" aria-label="확대">+</button>
       <button class="btn sq" id="bOut" title="축소" aria-label="축소">−</button>
@@ -198,7 +212,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const byId = new Map(D.nodes.map((n) => [n.id, n]))
 const isType = (id, t) => byId.get(id)?.type === t
 
-const VIEWS = ['flow', 'impact', 'erd']
+const VIEWS = ['flow', 'impact', 'erd', 'step']
 let mode = 'graph'
 
 // ---------- 테마 ----------
@@ -264,7 +278,7 @@ function drawTabs() {
 function drawList() {
   const q = $('q').value.trim().toLowerCase()
   const rows = D.nodes.filter((n) => n.type === tab && listed(n) && (!q || (label(n) + ' ' + n.id).toLowerCase().includes(q))).sort((a, b) => label(a).localeCompare(label(b), 'ko'))
-  const MAX = 300
+  const MAX = 1500
   $('list').innerHTML = rows.slice(0, MAX).map((n) => {
     const c = n.type === 'table' ? [...fullAnc(n.id)].filter((x) => isType(x, 'menu')).length + ' 메뉴'
       : n.type === 'menu' ? [...fullDesc(n.id)].filter((x) => isType(x, 'table')).length + ' 테이블'
@@ -279,10 +293,29 @@ $('expand').onchange = () => { expanded = $('expand').checked; if (root && !expa
 $('list').onclick = (e) => { const b = e.target.closest('.item'); if (b) focus(b.dataset.id) }
 
 // ---------- 가운데 그림 ----------
-const W = 178, H = 30, GX = 36, GY = 9, TOP = 30, MAXCOL = 60
+const W = 178, H = 30, GX = 36, GY = 9, TOP = 30, MAXCOL = 150
+const MAX_BOX = 900, MAX_LINE = 4000 // 한 번에 그리는 상한. 넘으면 단계 수를 줄이고, 그래도 넘으면 단계 보기로 바꾼다
+let depthSel = 'auto', depthUsed = null
 let pos = new Map(), shown = new Set(), hiddenCount = new Map(), view = { x: 20, y: 10, k: 1 }
+function within(id, d) { // 고른 항목에서 위아래로 d단계까지
+  const out = new Set([id])
+  for (const next of [(x) => outOf(x).map((e) => e.to), (x) => inOf(x).map((e) => e.from)]) { let cur = [id]; for (let i = 0; i < d && cur.length; i++) { const nx = []; for (const c of cur) for (const o of next(c)) if (!out.has(o)) { out.add(o); nx.push(o) } cur = nx } }
+  return out
+}
+const lineCount = (set) => { let n = 0; for (const x of set) for (const e of outOf(x)) if (set.has(e.to)) n++; return n }
+let tooMany = false
+function pickShown(id) {
+  tooMany = false
+  const full = new Set([id, ...desc(id), ...anc(id)])
+  const fits = (s) => s.size <= MAX_BOX && lineCount(s) <= MAX_LINE
+  if (depthSel === 'all') { depthUsed = 'all'; return full }
+  if (depthSel !== 'auto') { depthUsed = depthSel; return within(id, depthSel) }
+  if (fits(full)) { depthUsed = 'all'; return full }
+  for (const d of [4, 3, 2, 1]) { const s = within(id, d); if (fits(s)) { depthUsed = d; return s } }
+  depthUsed = 1; tooMany = true; return within(id, 1) // 한 단계도 많다. 열마다 MAXCOL개까지만 그려진다
+}
 function layout(id) {
-  shown = new Set([id, ...desc(id), ...anc(id)])
+  shown = pickShown(id)
   // 컴포넌트의 깊이 (화면에서 몇 단계 아래인지)
   const depth = new Map(), q = [...shown].filter((x) => isType(x, 'screen')).map((x) => [x, 0])
   while (q.length) { const [c, d] = q.shift(); for (const k of kids(c)) if (shown.has(k) && isType(k, 'component') && !depth.has(k)) { depth.set(k, d + 1); q.push([k, d + 1]) } }
@@ -316,9 +349,20 @@ function layout(id) {
   return used
 }
 const clip = (s, n = 23) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+function drawDepth() { $('depth').innerHTML = '<span>범위</span>' + [['auto', '자동'], [1, '1단계'], [2, '2단계'], [3, '3단계'], ['all', '전체']].map(([v, k]) => `<button data-d="${v}" aria-pressed="${String(depthSel) === String(v)}">${k}</button>`).join('') }
+$('depth').onclick = (e) => { const d = e.target.dataset.d; if (!d) return; depthSel = d === 'auto' || d === 'all' ? d : Number(d); draw(); fit() }
 function draw() {
   if (!root) return
   const used = layout(root)
+  drawDepth()
+  const nLine = lineCount(shown)
+  if (depthSel === 'auto' && nLine > MAX_LINE && mode === 'graph') { // 줄여도 선이 너무 많다
+    stepNote = `연결이 많아(상자 ${shown.size}개, 선 ${nLine}개) 그림 대신 단계 보기로 바꿨다.`
+    $('edges').innerHTML = $('nodes').innerHTML = ''; mode = 'step'; drawModes(); return render()
+  }
+  if (mode === 'graph') stepNote = ''
+  const nt = $('notice'); nt.style.display = depthUsed !== 'all' ? 'block' : 'none'
+  nt.textContent = depthUsed === 'all' ? '' : tooMany ? `연결이 많아 1단계만, 열마다 ${MAXCOL}개까지 그렸다. 전부 보려면 위의 "단계 보기"를 쓴다.` : depthSel === 'auto' ? `연결이 많아 ${depthUsed}단계까지만 그렸다 (상자 ${shown.size}, 선 ${nLine}). 범위에서 바꿀 수 있다.` : `${depthUsed}단계까지 그렸다 (상자 ${shown.size}, 선 ${nLine}).`
   let eh = '', nh = ''
   used.forEach((c, k) => { const n = [...pos.values()].filter((p) => p.col === c && !p.more).length + (hiddenCount.get(c) || 0); nh += `<text class="colhead" x="${k * (W + GX)}" y="14">${COLNAME[c] || TNAME[c]}  ${n}</text>` })
   for (const x of shown) for (const e of outOf(x)) {
@@ -364,7 +408,7 @@ function zoom(f, cx, cy) {
   const k = Math.max(0.15, Math.min(3, view.k * f))
   view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; apply()
 }
-function cover(which) { for (const c of ['matrix', 'page', 'flow', 'impact', 'erd']) $(c).style.display = c === which ? 'block' : 'none'; $('bMatrix').textContent = which === 'matrix' || which === 'page' ? '그림으로' : '메뉴×테이블 표'; document.querySelector('.tools').style.display = VIEWS.includes(which) ? 'none' : '' }
+function cover(which) { for (const c of ['matrix', 'page', 'flow', 'impact', 'erd', 'step']) $(c).style.display = c === which ? 'block' : 'none'; $('bMatrix').textContent = which === 'matrix' || which === 'page' ? '그림으로' : '메뉴×테이블 표'; document.querySelector('.tools').style.display = VIEWS.includes(which) ? 'none' : ''; if (which) $('notice').style.display = 'none' }
 function focus(id) {
   if (!byId.has(id)) return
   if (isType(id, 'component') && !expanded) { expanded = true; $('expand').checked = true } // 컴포넌트를 고르면 펼쳐서 보여준다
@@ -388,7 +432,7 @@ const item = (n, right = '', v = n.verified) => `<button class="item${n.outside 
 function rel(title, es, key) {
   if (!es.length) return ''
   const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
-  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 200).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 200 ? `<div class="more">외 ${es.length - 200}개</div>` : '') + '</div>'
+  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
 }
 function tree(id) { // 컴포넌트 트리 (들여쓰기)
   let out = '', count = 0
@@ -483,7 +527,7 @@ $('bMatrix').onclick = () => { if ($('matrix').style.display === 'block' || $('p
 $('matrix').onclick = (e) => { const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
 
 // ---------- 보기 전환: 연결 / 저장 흐름 / 테이블 영향도 / 데이터 구조 ----------
-const MODES = [['graph', '연결'], ['flow', '저장 흐름'], ['impact', '테이블 영향도'], ['erd', '데이터 구조']]
+const MODES = [['graph', '연결'], ['step', '단계 보기'], ['flow', '저장 흐름'], ['impact', '테이블 영향도'], ['erd', '데이터 구조']]
 const OPS = { insert: ['ins', '등록'], update: ['upd', '수정'], delete: ['del', '삭제'], merge: ['mrg', '등록·수정'], select: ['sel', '조회'] }
 const lineOf = (src) => Number(String(src || '').split(':').pop()) || 0
 const sortKo = (a, b) => label(a).localeCompare(label(b), 'ko')
@@ -496,7 +540,7 @@ function drawModes() { $('modes').innerHTML = MODES.map(([m, k]) => `<button dat
 $('modes').onclick = (e) => { const m = e.target.dataset.m; if (m) setMode(m) }
 function setMode(m) {
   mode = m; drawModes()
-  const want = m === 'flow' ? 'menu' : m === 'graph' ? tab : 'table'
+  const want = m === 'flow' ? 'menu' : m === 'graph' || m === 'step' ? tab : 'table'
   if (want !== tab && cnt(want)) { tab = want; drawTabs(); drawList() }
   render()
 }
@@ -508,9 +552,13 @@ function render() {
   if (mode === 'flow') $('flow').innerHTML = flowView(pickMenu())
   if (mode === 'impact') $('impact').innerHTML = impactView(pickTable())
   if (mode === 'erd') $('erd').innerHTML = erdView(pickTable())
+  if (mode === 'step') $('step').innerHTML = stepView()
   cover(mode)
 }
 for (const v of VIEWS) $(v).onclick = (e) => {
+  if (e.target.id === 'sDir') { stepUp = !stepUp; stepPath = [root]; stepNote = ''; return render() }
+  if (e.target.id === 'sGraph') { depthSel = 1; setMode('graph'); draw(); fit(); return }
+  const st = e.target.closest('[data-step]'); if (st) { const i = Number(st.dataset.step); stepPath = stepPath.slice(0, i); stepPath.push(st.dataset.id); sel = st.dataset.id; detail(sel); render(); const m = document.querySelector('.miller'); if (m) m.scrollLeft = m.scrollWidth; return }
   const g = e.target.closest('[data-id]')
   if (g) { if (g.dataset.view) { mode = g.dataset.view; drawModes() } colPick = null; return focus(g.dataset.id) }
   const c = e.target.closest('[data-col]'); if (c) { colPick = colPick === c.dataset.col ? null : c.dataset.col; return render() }
@@ -524,7 +572,7 @@ function stepsOf(api) {
   const walkDown = (id, depth, path) => {
     const es = (fullOut.get(id) || []).filter((e) => e.type === 'calls').sort((a, b) => lineOf(a.source) - lineOf(b.source))
     for (const e of es) {
-      const n = byId.get(e.to); if (!n || out.length > 200) continue
+      const n = byId.get(e.to); if (!n || out.length > 600) continue
       out.push({ n, depth, e })
       if (!path.has(e.to)) walkDown(e.to, depth + 1, new Set([...path, e.to]))
     }
@@ -548,14 +596,15 @@ function flowView(mid) {
   let h = `<h2>${esc(label(m))} — 저장 흐름</h2><p class="lead">이 메뉴의 API가 실행될 때 어떤 서비스와 SQL이 어떤 순서로 불리고, 어느 테이블의 어떤 컬럼이 바뀌는지 보여준다. 순서는 소스의 줄 순서다. 테이블 이름을 누르면 영향도로 간다.</p>`
   h += `<div class="stat"><div><b>${wApis.length}</b><span>변경하는 API</span></div><div><b>${sum.size}</b><span>변경되는 테이블</span></div><div><b>${rApis.length}</b><span>조회만 하는 API</span></div></div>`
   if (sum.size) h += `<h3>이 메뉴가 변경하는 테이블</h3><table class="t"><tr><th>테이블</th><th>종류</th><th>바뀌는 컬럼</th><th>어느 API에서</th></tr>${[...sum].map(([t, o]) => `<tr><td>${go(byId.get(t), '', 'impact')}</td><td>${[...o.ops].map((p) => `<span class="op ${OPS[p][0]}">${OPS[p][1]}</span>`).join(' ')}</td><td>${[...o.cols].map((c) => `<span class="chip w">${esc(c)}</span>`).join('') || (o.ops.has('delete') ? '<span class="empty">행 삭제</span>' : '<span class="empty">컬럼을 뽑지 못했다</span>')}</td><td>${[...o.apis].map((a) => esc(label(byId.get(a)))).join('<br>')}</td></tr>`).join('')}</table>`
-  const card = (x) => `<section class="card${x.writes.length ? '' : ' ro'}"><div class="chead">${x.writes.length ? '<span class="op upd">변경</span>' : '<span class="op sel">조회</span>'}<b>${esc(label(x.a))}</b>${outTag(x.a)}<span class="sub">${x.callers.length ? '부르는 곳: ' + x.callers.map((c) => esc(label(c))).join(', ') : ''}</span></div><ol class="steps">${x.steps.map((s) => {
+  const OPEN_MAX = 12 // 이보다 많으면 접어서 시작한다
+  const card = (x, i, arr) => `<details class="card${x.writes.length ? '' : ' ro'}"${arr.length <= OPEN_MAX ? ' open' : ''}><summary class="chead">${x.writes.length ? '<span class="op upd">변경</span>' : '<span class="op sel">조회</span>'}<b>${esc(label(x.a))}</b>${outTag(x.a)}<span class="sub">${x.callers.length ? '부르는 곳: ' + x.callers.slice(0, 8).map((c) => esc(label(c))).join(', ') + (x.callers.length > 8 ? ` 외 ${x.callers.length - 8}` : '') + ' · ' : ''}SQL ${x.steps.filter((s) => s.n.type === 'sql').length}</span></summary><ol class="steps">${x.steps.map((s) => {
     const pad = `style="margin-left:${s.depth * 20}px"`
     if (s.n.type !== 'sql') return `<li ${pad}><span class="arrow">↳</span><span class="dot${s.n.verified ? ' v' : ''}" style="color:${css(s.n.type)}"></span><span class="nm">${esc(label(s.n))}</span>${outTag(s.n)}</li>`
     const ts = tablesOfSql(s.n.id).sort((a, b) => (a.type === 'writes' ? 0 : 1) - (b.type === 'writes' ? 0 : 1))
     return `<li class="sqlrow" ${pad}>${opBadge(s.n)}<span class="nm">${esc(label(s.n))}</span>${s.n.dynamic ? '<span class="tag" title="조건에 따라 문장이 달라진다 (if, foreach, ${})">조건부</span>' : ''}${outTag(s.n)}<span class="arrow">→</span>${ts.map((e) => { const t = byId.get(e.to), c = s.n.cols?.[t.name] || {}; return `<span>${go(t, '', 'impact')} ${(c.w || []).map((k) => `<span class="chip w">${esc(k)}</span>`).join('')}${(c.r || []).slice(0, 12).map((k) => `<span class="chip r">${esc(k)}</span>`).join('')}</span>` }).join(' ') || '<span class="empty">테이블을 찾지 못했다</span>'}</li>`
-  }).join('') || '<li class="empty">서비스나 SQL로 이어지는 연결을 찾지 못했다</li>'}</ol></section>`
-  h += `<h3>변경하는 API (${wApis.length})</h3>` + (wApis.map(card).join('') || '<p class="empty">테이블을 변경하는 API를 찾지 못했다.</p>')
-  h += `<h3><label><input type="checkbox" id="fRead"${showRead ? ' checked' : ''}> 조회만 하는 API도 보기 (${rApis.length})</label></h3>` + (showRead ? rApis.map(card).join('') : '')
+  }).join('') || '<li class="empty">서비스나 SQL로 이어지는 연결을 찾지 못했다</li>'}</ol></details>`
+  h += `<h3>변경하는 API (${wApis.length})${wApis.length > OPEN_MAX ? ' — 많아서 접어 두었다. 누르면 펼쳐진다' : ''}</h3>` + (wApis.slice(0, 500).map(card).join('') || '<p class="empty">테이블을 변경하는 API를 찾지 못했다.</p>')
+  h += `<h3><label><input type="checkbox" id="fRead"${showRead ? ' checked' : ''}> 조회만 하는 API도 보기 (${rApis.length})</label></h3>` + (showRead ? rApis.slice(0, 500).map(card).join('') : '')
   return h + `<p class="lead" style="margin-top:14px"><span class="chip w">컬럼</span> 값을 쓰는 컬럼 · <span class="chip r">컬럼</span> 조회·조건에 쓰는 컬럼 · 자동 추출 후보이며 확인 전이다.</p>`
 }
 
@@ -584,7 +633,7 @@ function impactView(tid) {
   let h = `<h2>${esc(t.name)} — 영향도${outTag(t)}</h2><p class="lead">이 테이블을 쓰는 SQL, API, 메뉴다. 컬럼을 누르면 그 컬럼을 쓰는 곳만 남는다. 컬럼이나 테이블을 바꿀 때 확인할 범위다.</p>`
   h += `<div class="stat"><div><b>${writes.size}</b><span>변경하는 SQL</span></div><div><b>${sqls.length - writes.size}</b><span>조회하는 SQL</span></div><div><b>${menus.size}</b><span>닿는 메뉴</span></div>${hasOut ? `<div><b>${outSql}</b><span>담당 밖 SQL</span></div>` : ''}</div>`
   h += `<h3>컬럼 (${cols.size})${hasMeta ? '' : ' — SQL에 나온 것만. 전체 컬럼과 타입은 data/raw/columns.csv 를 넣으면 나온다'}</h3>` + (cols.size ? `<table class="t"><tr><th>컬럼</th>${hasMeta ? '<th>타입</th><th>설명</th>' : ''}<th>값을 쓰는 SQL</th><th>조회·조건에 쓰는 SQL</th></tr>${[...cols.values()].map((c) => `<tr class="pick${colPick === c.name ? ' on' : ''}" data-col="${esc(c.name)}"><td><span class="chip${c.w.length ? ' w' : ''}">${esc(c.name)}</span>${c.pk ? ' <span class="tag">PK</span>' : ''}</td>${hasMeta ? `<td>${esc(c.type || '')}</td><td>${esc(c.comment || '')}</td>` : ''}<td>${c.w.length || ''}</td><td>${c.r.length || ''}</td></tr>`).join('')}</table>` : '<p class="empty">컬럼을 뽑지 못했다.</p>')
-  h += `<h3>쓰는 곳 (${rows.length}${colPick ? ` / ${all} — 컬럼 ${esc(colPick)}` : ''})</h3><table class="t"><tr><th>종류</th><th>SQL</th><th>컬럼</th><th>API</th><th>메뉴</th></tr>${rows.slice(0, 400).map((r) => `<tr><td>${opBadge(r.s)}${r.s.dynamic ? ' <span class="tag">조건부</span>' : ''}</td><td>${go(r.s, 's', 'graph')}</td><td>${(r.c.w || []).map((k) => `<span class="chip w${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}${(r.c.r || []).map((k) => `<span class="chip r${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}</td><td>${r.apis.map((a) => esc(label(a)) + outTag(a)).join('<br>') || '<span class="empty">없음</span>'}</td><td>${r.menus.map((m) => go(m, 'm', 'flow')).join('<br>') || '<span class="empty">어느 메뉴에서도 닿지 않는다</span>'}</td></tr>`).join('')}</table>${rows.length > 400 ? `<p class="empty">외 ${rows.length - 400}개</p>` : ''}`
+  h += `<h3>쓰는 곳 (${rows.length}${colPick ? ` / ${all} — 컬럼 ${esc(colPick)}` : ''})</h3><table class="t"><tr><th>종류</th><th>SQL</th><th>컬럼</th><th>API</th><th>메뉴</th></tr>${rows.slice(0, 2000).map((r) => `<tr><td>${opBadge(r.s)}${r.s.dynamic ? ' <span class="tag">조건부</span>' : ''}</td><td>${go(r.s, 's', 'graph')}</td><td>${(r.c.w || []).map((k) => `<span class="chip w${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}${(r.c.r || []).map((k) => `<span class="chip r${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}</td><td>${r.apis.map((a) => esc(label(a)) + outTag(a)).join('<br>') || '<span class="empty">없음</span>'}</td><td>${r.menus.map((m) => go(m, 'm', 'flow')).join('<br>') || '<span class="empty">어느 메뉴에서도 닿지 않는다</span>'}</td></tr>`).join('')}</table>${rows.length > 2000 ? `<p class="empty">외 ${rows.length - 2000}개. 컬럼을 눌러 좁힌다.</p>` : ''}`
   if (together.size) h += `<h3>같은 API 안에서 함께 변경되는 테이블 (${together.size})</h3><table class="t"><tr><th>테이블</th><th>API</th></tr>${[...together].map(([x, as]) => `<tr><td>${go(byId.get(x), '', 'impact')}</td><td>${[...as].map((a) => esc(label(byId.get(a)))).join('<br>')}</td></tr>`).join('')}</table>`
   return h
 }
@@ -599,7 +648,10 @@ function erdView(tid) {
   if (!tid) return need('테이블')
   const { t, cols } = tableInfo(tid)
   const rel = [...JOINS.values()].filter((j) => j.a[0] === t.name || j.b[0] === t.name).map((j) => (j.a[0] === t.name ? { my: j.a[1], ot: j.b[0], oc: j.b[1], sqls: j.sqls } : { my: j.b[1], ot: j.a[0], oc: j.a[1], sqls: j.sqls }))
-  const others = [...new Set(rel.map((r) => r.ot))].sort()
+  const ERD_MAX = 24
+  const weight = (o) => rel.filter((r) => r.ot === o).reduce((s, r) => s + r.sqls.length, 0)
+  const allOthers = [...new Set(rel.map((r) => r.ot))].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b))
+  const others = allOthers.slice(0, ERD_MAX)
   let h = `<h2>${esc(t.name)} — 데이터 구조${outTag(t)}</h2><p class="lead">SQL의 조인 조건에서 찾은 관계다. DB에 선언된 관계(FK)가 아니라 실제로 함께 쓰이는 방식이다. 옆 테이블을 누르면 그 테이블 기준으로 다시 그린다.</p>`
   const RH = 20, HD = 26, BW = 210, GAP = 100
   const myCols = [...cols.values()].slice(0, 40)
@@ -627,9 +679,32 @@ function erdView(tid) {
     }
   }
   h += `<div class="erd"><svg width="${W2}" height="${H2}" viewBox="0 0 ${W2} ${H2}" role="img" aria-label="테이블 관계">${svgh}</svg></div>`
-  h += `<p class="lead" style="margin-top:8px">빨간 글자는 값을 쓰는 SQL이 있는 컬럼, 파란 줄은 조인에 쓰이는 컬럼${cols.size > 40 ? `, 컬럼 ${cols.size}개 중 40개만 그렸다` : ''}.</p>`
+  h += `<p class="lead" style="margin-top:8px">빨간 글자는 값을 쓰는 SQL이 있는 컬럼, 파란 줄은 조인에 쓰이는 컬럼${allOthers.length > ERD_MAX ? `, 관계 있는 테이블 ${allOthers.length}개 중 자주 조인되는 ${ERD_MAX}개만 그렸다(나머지는 아래 표)` : ''}${cols.size > 40 ? `, 컬럼 ${cols.size}개 중 40개만 그렸다` : ''}.</p>`
   h += rel.length ? `<h3>관계 (${rel.length})</h3><table class="t"><tr><th>이 테이블</th><th>상대 테이블</th><th>근거 SQL</th></tr>${rel.map((r) => `<tr><td><span class="chip">${esc(r.my)}</span></td><td>${byId.get('table:' + r.ot) ? go(byId.get('table:' + r.ot), '', 'erd') : esc(r.ot)} <span class="chip">${esc(r.oc)}</span></td><td>${r.sqls.slice(0, 6).map((s) => esc(label(byId.get(s)))).join('<br>')}${r.sqls.length > 6 ? `<br>외 ${r.sqls.length - 6}개` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">이 테이블을 다른 테이블과 조인하는 SQL을 찾지 못했다.</p>'
   return h
+}
+
+// ---------- 단계 보기: 누른 항목의 다음 단계만 한 열씩 연다 (선을 그리지 않아 항목이 많아도 멈추지 않는다) ----------
+let stepPath = [], stepUp = false, stepNote = ''
+const KIND = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
+function stepNext(id) { // 다음 단계의 항목들 (같은 항목은 한 번만)
+  const seen = new Map()
+  for (const e of (stepUp ? fullIn : fullOut).get(id) || []) { const o = stepUp ? e.from : e.to; if (!byId.has(o)) continue; const cur = seen.get(o); if (!cur) seen.set(o, { n: byId.get(o), kinds: new Set([e.type]), v: e.verified }); else { cur.kinds.add(e.type); cur.v = cur.v || e.verified } }
+  return [...seen.values()].sort((a, b) => TYPES.findIndex(([t]) => t === a.n.type) - TYPES.findIndex(([t]) => t === b.n.type) || sortKo(a.n, b.n))
+}
+function stepView() {
+  if (!root) return need('항목')
+  if (stepPath[0] !== root) { stepPath = [root]; stepUp = ['table', 'sql'].includes(byId.get(root).type) }
+  const LIM = 2000
+  let h = `<h2>${esc(label(byId.get(root)))} — 단계 보기</h2><p class="lead">항목을 누르면 그 항목의 다음 단계가 오른쪽에 열린다. 한 번에 한 단계씩만 보여주므로 연결이 아주 많아도 볼 수 있다. ${stepNote ? `<b>${esc(stepNote)}</b>` : ''}</p>`
+  h += `<p style="margin:0 0 10px"><button class="btn" id="sDir">방향: ${stepUp ? '거꾸로 (이것을 쓰는 쪽으로)' : '아래로 (이것이 쓰는 쪽으로)'} — 바꾸기</button> <button class="btn" id="sGraph">이 항목을 그림으로 보기</button></p><div class="miller">`
+  stepPath.forEach((id, i) => {
+    const n = byId.get(id), items = stepNext(id), next = stepPath[i + 1]
+    if (i === 0) h += `<div class="mcol"><div class="mh">시작</div>${item(n).replace('class="item', 'class="item on')}</div>`
+    const groups = TYPES.map(([t, k]) => [k, items.filter((x) => x.n.type === t)]).filter(([, a]) => a.length)
+    h += `<div class="mcol"><div class="mh">${i + 1}단계 · ${items.length}개${items.length > LIM ? ` (앞의 ${LIM}개만)` : ''}</div>${groups.map(([k, a]) => `<div class="mg">${k} ${a.length}</div>` + a.slice(0, LIM).map((x) => item(x.n, [...x.kinds].map((t) => KIND[t] || t).join('·'), x.v).replace('class="item', `data-step="${i + 1}" class="item${x.n.id === next ? ' on' : ''}`)).join('')).join('') || '<div class="more">여기서 끝난다</div>'}</div>`
+  })
+  return h + '</div>'
 }
 drawModes()
 
