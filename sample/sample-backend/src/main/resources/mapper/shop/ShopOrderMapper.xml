@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sample.shop.ShopOrderMapper">
+  <select id="selectOrderPageList" resultType="map">
+    SELECT o.ORDER_NO, o.STATUS_CD, c.CUST_NM
+      FROM TB_SHOP_ORDER o, TB_SHOP_CUST c
+     WHERE o.CUST_ID = c.CUST_ID
+    <if test="keyword != null">AND o.ORDER_NO LIKE #{keyword}</if>
+    <include refid="Common.orderBySql"/>
+    <include refid="Common.pageSql"/>
+  </select>
+  <select id="selectOrderDetail" resultType="map">
+    SELECT o.ORDER_NO, o.STATUS_CD, i.ITEM_CD, i.QTY
+      FROM TB_SHOP_ORDER o
+      LEFT JOIN TB_SHOP_ORDER_ITEM i ON i.ORDER_NO = o.ORDER_NO
+     WHERE o.ORDER_NO = #{orderNo}
+  </select>
+  <update id="mergeOrder">
+    MERGE INTO TB_SHOP_ORDER t
+    USING (SELECT #{orderNo} AS ORDER_NO FROM DUAL) s ON (t.ORDER_NO = s.ORDER_NO)
+    WHEN MATCHED THEN UPDATE SET t.STATUS_CD = #{statusCd}, t.UPD_DT = SYSDATE
+    WHEN NOT MATCHED THEN INSERT (ORDER_NO, CUST_ID, STATUS_CD, REG_DT) VALUES (#{orderNo}, #{custId}, #{statusCd}, SYSDATE)
+  </update>
+  <delete id="deleteOrderItems">
+    DELETE FROM TB_SHOP_ORDER_ITEM WHERE ORDER_NO = #{orderNo}
+  </delete>
+  <insert id="insertOrderItems">
+    <foreach collection="items" item="x" separator=";">
+      INSERT INTO TB_SHOP_ORDER_ITEM (ORDER_NO, ITEM_CD, QTY) VALUES (#{orderNo}, #{x.itemCd}, #{x.qty})
+    </foreach>
+  </insert>
+  <delete id="deleteOrder">
+    DELETE FROM TB_SHOP_ORDER WHERE ORDER_NO = #{orderNo}
+  </delete>
+  <select id="selectDeliveryList" resultType="map">
+    SELECT d.DELIVERY_NO, d.ORDER_NO, d.STATUS_CD
+      FROM TB_SHOP_DELIVERY d
+    <include refid="Common.pageSql"/>
+  </select>
+</mapper>

@@ -1,4 +1,4 @@
-// wiki-setup v0.8 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
+// wiki-setup v0.11 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-setup.mjs      (키트 저장소에서는  node setup.mjs)
 // 옵션: --no-open  브라우저를 자동으로 열지 않는다 / --port <번호>
 //
@@ -112,13 +112,31 @@ function check(body) {
       if (!inside(abs, byAlias[r.alias])) r.msg = '소스 위치 밖의 경로다'
       else if (!isDir(abs)) r.msg = '폴더가 없다'
       else if (scope.some((x) => x.alias === r.alias && x.path === r.path)) r.msg = '같은 줄이 이미 있다'
-      else { r.ok = true; r.msg = '확인' }
+      else { r.ok = true; r.msg = '확인'; r.has = kindsIn(abs); const k = [r.has.vue && '화면(.vue)', r.has.java && '자바', r.has.xml && '매퍼(XML)'].filter(Boolean); if (k.length) r.msg = '확인 — ' + k.join(', ') }
     }
     scope.push(r)
   }
   if (!sources.length) errors.push('소스 위치를 하나 이상 넣는다')
   if (body.partial && !scope.length) errors.push('담당 폴더를 하나 이상 넣는다. 전체가 담당이면 "전체가 담당"을 고른다')
-  return { ok: !errors.length && sources.every((s) => s.ok) && scope.every((s) => s.ok), sources, scope, errors }
+  // 담당 범위에 빠진 것이 있어 보이면 알린다 (저장은 막지 않는다)
+  const warnings = []
+  if (body.partial && scope.some((s) => s.ok)) for (const src of sources.filter((s) => s.ok)) {
+    const rows = scope.filter((s) => s.ok && s.alias === src.alias), any = (k) => rows.some((r) => r.has?.[k])
+    if (!rows.length) { warnings.push(`소스 위치 ${src.alias} 에는 담당 폴더가 없다. 이대로면 ${src.alias} 의 화면·API·SQL은 모두 "담당 밖"으로 나온다. ${src.alias} 에 담당하는 폴더가 있으면 아래에 넣는다.`); continue }
+    if (src.marks?.back && any('xml') && !any('java')) warnings.push(`${src.alias}: 매퍼(XML) 폴더만 있고 자바 폴더가 없다. 이대로면 담당 API와 서비스가 0개로 나온다. 컨트롤러·서비스가 있는 자바 패키지 폴더도 넣는다.`)
+    if (src.marks?.back && any('java') && !any('xml')) warnings.push(`${src.alias}: 자바 폴더만 있고 매퍼(XML) 폴더가 없다. SQL을 XML로 쓰는 프로젝트라면 매퍼 폴더도 넣는다.`)
+  }
+  return { ok: !errors.length && sources.every((s) => s.ok) && scope.every((s) => s.ok), sources, scope, errors, warnings }
+}
+function kindsIn(dir) { // 이 폴더에 어떤 소스가 있는지 (파일 이름만 본다. 많으면 중간에 그만둔다)
+  const has = { vue: false, java: false, xml: false }
+  const st = [dir]; let n = 0
+  while (st.length && n < 20000 && !(has.vue && has.java && has.xml)) {
+    const d = st.pop(); let ents = []
+    try { ents = fs.readdirSync(d, { withFileTypes: true }) } catch { continue }
+    for (const e of ents) { n++; if (e.isDirectory()) { if (!SKIP_FIND.has(e.name)) st.push(path.join(d, e.name)) } else if (e.name.endsWith('.vue')) has.vue = true; else if (e.name.endsWith('.java')) has.java = true; else if (e.name.endsWith('.xml')) has.xml = true }
+  }
+  return has
 }
 
 // ---------- 폴더 목록 (이름만) ----------
@@ -194,7 +212,9 @@ function runNode(script, args, cwd) {
 }
 function result() {
   const f = path.join(wikiDir, 'data', 'skeleton-nodes.json')
-  const out = { hasSkeleton: fs.existsSync(f), hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [] }
+  const out = { hasSkeleton: fs.existsSync(f), hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [], warnings: [] }
+  const rep = path.join(wikiDir, 'data', 'skeleton-report.md')
+  if (fs.existsSync(rep)) out.warnings = (readText(rep).split(/^## 경고.*$/m)[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, ''))
   if (out.hasSkeleton) {
     const nodes = JSON.parse(fs.readFileSync(f, 'utf8'))
     for (const n of nodes) if (!n.outside) out.counts[n.type] = (out.counts[n.type] ?? 0) + 1
