@@ -1,0 +1,4 @@
+<mapper namespace="com.x.biz.BizMapper">
+  <select id="selectList">SELECT ID FROM TB_BIZ <include refid="com.x.common.CommonMapper.paging"/> <include refid="Missing.frag"/></select>
+  <update id="updateOne">UPDATE TB_BIZ SET NM = #{nm} WHERE ID = #{id}</update>
+</mapper>

@@ -1,0 +1,1 @@
+<mapper namespace="com.x.common.CommonMapper"><sql id="paging">LIMIT 10</sql></mapper>

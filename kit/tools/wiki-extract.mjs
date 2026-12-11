@@ -1,4 +1,4 @@
-// wiki-extract v0.11 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.12 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
@@ -287,18 +287,20 @@ for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
       pending = { verb, sub: mpath.url, line: i + 1 }
       if (!METHOD_DECL.test(l.replace(mp[0], ''))) continue
     }
-    const md = l.match(METHOD_DECL)
+    const md = l.match(METHOD_DECL) ?? (mp ? l.replace(mp[0], '').match(METHOD_DECL) : null) // 어노테이션과 메서드가 한 줄에 있는 경우
     const name = md?.[1] ?? md?.[2]
     if (!name || KEYWORDS.has(name) || name === cls || /^\s*(return|throw|new)\b/.test(l) || /[=]/.test(l.split('(')[0])) continue
     const body = bodyFrom(lines, i)
     const m = { line: i + 1, calls: [], bare: new Set(), mapping: pending }
     pending = null
-    for (const { n, s } of body.slice(body.length > 1 ? 0 : 1)) {
+    const oneLine = body.length === 1 && l.includes('{') // 한 줄짜리 메서드: 여는 중괄호 뒤만 본다
+    for (const { n, s: raw } of oneLine ? body : body.slice(body.length > 1 ? 0 : 1)) {
+      const s = oneLine ? raw.slice(raw.indexOf('{') + 1) : raw
       for (const c of s.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(/g)) {
         if (c[1] === 'this') m.bare.add(c[2])
         else if (info.fields[c[1]]) m.calls.push({ type: info.fields[c[1]], method: c[2], n })
       }
-      if (n !== i + 1) for (const c of s.matchAll(/(?<![\w.])(\w+)\s*\(/g)) if (!KEYWORDS.has(c[1])) m.bare.add(c[1])
+      if (n !== i + 1 || oneLine) for (const c of s.matchAll(/(?<![\w.])(\w+)\s*\(/g)) if (!KEYWORDS.has(c[1])) m.bare.add(c[1])
     }
     if (!info.methods.has(name)) info.methods.set(name, m)
     else { const o = info.methods.get(name); o.calls.push(...m.calls); m.bare.forEach((b) => o.bare.add(b)); o.mapping ??= m.mapping } // 같은 이름의 메서드는 합친다
@@ -399,6 +401,7 @@ function evalUrl(expr, consts) { // 주소 식을 문자열로. 못 풀면 null
     else if (consts.has(p.replace(/\s+/g, ''))) { out += consts.get(p.replace(/\s+/g, '')); known = true }
     else out += '{}'
   }
+  for (let i = 0; i < 4 && /\$\{\s*[\w$.]+\s*\}/.test(out); i++) { const next = out.replace(/\$\{\s*([\w$.]+)\s*\}/g, (s, v) => consts.get(v) ?? s); if (next === out) break; out = next } // 상수가 다른 상수를 품은 경우
   if (!known || !/^(\/|https?:|\{\}\/|\$\{)/.test(out)) return null
   return /\/[\w-]/.test(normUrl(out)) ? out : null // 글자로 된 경로가 하나도 없으면 주소를 푼 것이 아니다
 }
@@ -407,6 +410,15 @@ function findCalls(text, from, to, baseConsts, file) {
   const locals = (modules.get(file)?.locals ?? []).filter((l) => l.pos >= from && l.pos < to)
   const constsAt = (pos) => { if (!locals.length) return baseConsts; const v = new Map(baseConsts); for (const l of locals) if (l.pos <= pos) for (const [k, x] of l.map) v.set(k, x); return v }
   let consts = baseConsts
+  // const { post, get } = useRequest() 처럼 꺼낸 메서드를 직접 부르는 경우
+  const bare = new Map()
+  for (const m of text.matchAll(/\{([^{}]*)\}\s*=\s*(?:await\s+)?[\w$.]*(?:http|axios|request|api|client|ajax|fetch)[\w$]*\s*(?:\([^)]*\))?/gi)) for (const p of m[1].split(',')) { const [o, a] = p.trim().split(/\s*:\s*/); if (/^(get|post|put|delete|patch)$/i.test(o)) bare.set((a ?? o).trim(), o.toUpperCase()) }
+  for (const [local, verb] of bare) for (const m of part.matchAll(new RegExp('(?<![\\w$.])' + local + '\\s*(?:<[^>()]*>)?\\(\\s*((?:`[^`]*`|\'[^\'\\n]*\'|"[^"\\n]*"|[^,)\\n\'"`])+)', 'g'))) {
+    consts = constsAt(from + m.index)
+    const url = evalUrl(m[1].trim(), consts), line = lineAt(text, from + m.index)
+    if (url) out.push({ verb, url, file, line, pos: from + m.index, via: [file] })
+    else notes.unresolvedUrl.push({ file, text: `${verb} ${m[1].trim().slice(0, 50)} (${src(file, line)}) — 주소가 상수·변수다` })
+  }
   for (const m of part.matchAll(/([\w$.]*)\s*\.\s*(get|post|put|delete|patch)\s*(?:<[^>()]*>)?\(\s*((?:`[^`]*`|'[^'\n]*'|"[^"\n]*"|[^,)\n'"`])+)/gi)) {
     const arg = m[3].trim(), isLit = /^['"`]/.test(arg)
     if (!HTTPISH.test(m[1]) && !(isLit && /^['"`](\/|https?:|\$\{)/.test(arg))) continue
@@ -436,6 +448,10 @@ function flatten(text, start, name, out) {
     if ((m = rest.match(/^\s*(['"])([^'"\n]*)\1\s*,?/) ?? rest.match(/^\s*(`)([^`\n]*)`\s*,?/))) { if (key) out.set([...stack, key].join('.'), m[2]); key = null; i += m[0].length; continue } // `${접두어}/경로` 도 그대로 둔다
     if ((m = rest.match(/^\s*\{/))) { stack.push(key ?? '_'); key = null; i += m[0].length; continue }
     if ((m = rest.match(/^\s*\}\s*,?/))) { stack.pop(); i += m[0].length; continue }
+    if ((m = rest.match(/^\s*((?:`[^`\n]*`|'[^'\n]*'|"[^"\n]*"|[\w$.]+)(?:\s*\+\s*(?:`[^`\n]*`|'[^'\n]*'|"[^"\n]*"|[\w$.]+))+)\s*,?/))) { // 접두어 + "/경로" 처럼 이어 붙인 값
+      if (key) out.set([...stack, key].join('.'), m[1].split('+').map((p) => p.trim()).map((p) => (/^[`'"]/.test(p) ? p.slice(1, -1) : '${' + p + '}')).join(''))
+      key = null; i += m[0].length; continue
+    }
     if ((m = rest.match(/^\s*[^,{}\n]*,?\n?/)) && m[0].length) { key = null; i += m[0].length; continue }
     break
   }
@@ -498,7 +514,7 @@ function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -
   let calls = findCalls(mod.text, from, to, mod.consts, f)
   let indirect = e.indirect, precise = false
   if (only?.size) { // 컴포저블이 돌려주는 함수 중 화면이 꺼내 쓰는 것의 호출만 남긴다
-    const decls = [...mod.text.slice(from, to).matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]+?)?=>|\b(?:async\s+)?function\s+(\w+)\s*\(/g)].map((m) => ({ name: m[1] ?? m[2], pos: from + m.index })).filter((x) => x.pos > from)
+    const decls = [...mod.text.slice(from, to).matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]+?)?=>|\b(?:async\s+)?function\s+(\w+)\s*\(|^[ \t]+(?:async\s+)?(\w+)\s*\([^)]*\)\s*(?::[^{\n]+)?\{/gm)].filter((m) => !['if', 'for', 'while', 'switch', 'catch', 'function'].includes(m[3])).map((m) => ({ name: m[1] ?? m[2] ?? m[3], pos: from + m.index })).filter((x) => x.pos > from)
     const ranges = decls.map((x, i) => ({ ...x, end: i + 1 < decls.length ? decls[i + 1].pos : to })).filter((x) => only.has(x.name))
     if (ranges.length) { calls = calls.filter((c) => ranges.some((r) => c.pos >= r.pos && c.pos < r.end)); precise = true }
   }
@@ -562,8 +578,8 @@ function scanScreen(file, source) {
   }
   const child = (target, tagName, fallbackIdx) => {
     if (hasScope && !inScope(target)) { skippedCommon.add(target); return } // 담당 밖 공통 컴포넌트는 건너뛴다
-    const kebab = tagName.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
-    let at = text.search(new RegExp(`<(${tagName}|${kebab})\\b`))
+    const kebab = tagName.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(), kebab2 = tagName.replace(/\B([A-Z])/g, '-$1').toLowerCase() // AGrid -> a-grid
+    let at = text.search(new RegExp(`<(${tagName}|${kebab}|${kebab2})(?![\\w-])`))
     if (at < 0 && fallbackIdx === undefined) { // 태그로는 안 쓰고 스크립트에서 값으로 쓰는 경우 (그리드 셀 렌더러, component :is)
       const used = [...text.matchAll(new RegExp(`(?<![\\w$.'"/])${tagName}(?![\\w$])`, 'g'))].filter((m) => !/^\s*import\b/.test(text.slice(text.lastIndexOf('\n', m.index) + 1, m.index + 1)))
       if (!used.length) return
@@ -625,7 +641,7 @@ for (const f of feFiles) {
     let e = h.index; while (e < text.length && !(text[e] === '}' && d[e] === depth - 1)) e++
     let own = ''; for (let i = s + 1; i < e; i++) own += d[i] === depth ? text[i] : text[i] === '\n' ? '\n' : ' ' // 이 라우트 자신의 속성만
     const hasChildren = /\bchildren\s*:/.test(own)
-    const comp = own.match(/\bcomponent\s*:\s*([^\n]*)/)?.[1] ?? ''
+    const comp = own.match(/\bcomponent\s*:\s*([^\n]*)/)?.[1] ?? text.slice(s, e).match(/\bcomponents\s*:\s*\{\s*default\s*:\s*([^\n}]*)/)?.[1] ?? '' // components: { default: ... } 도 본다
     const lazy = comp.match(/import\(\s*(?:\/\*[\s\S]*?\*\/\s*)?['"`]([^'"`]+)['"`]\s*\)/)?.[1]
     const named = lazy ? null : comp.match(/^(\w+)\s*(?:,|$)/)?.[1]
     const line = lineAt(text, h.index)
