@@ -1,4 +1,4 @@
-// wiki-extract v0.14 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.15 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -300,6 +300,13 @@ for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
 }
 const mapPath = (arg, cls) => { // 매핑 어노테이션의 주소. 문자열 또는 상수(+연결)
   if (!arg) return { url: '' }
+  const arr = arg.match(/^\s*(?:(?:value|path)\s*=\s*)?\{/) // 주소를 여러 개 적은 것: { "/", "/{id}" } — 가장 긴 것을 대표로, 나머지는 같은 메서드의 다른 주소로
+  if (arr) {
+    const lits = []
+    let q = false, cur = ''
+    for (let i = arr[0].length; i < arg.length; i++) { const ch = arg[i]; if (q) { if (ch === '"') { q = false; lits.push(cur) } else cur += ch } else if (ch === '"') { q = true; cur = '' } else if (ch === '}') break }
+    if (lits.length) { const sorted = [...lits].sort((a, b) => b.length - a.length); return { url: sorted[0], alts: sorted.slice(1) } }
+  }
   const a = (arg.match(/\b(?:value|path)\s*=\s*([^,]+)/)?.[1] ?? arg.split(/,\s*(?:method|produces|consumes|params|headers)\b/)[0]).replace(/^\s*\{|\}\s*$/g, '').split(',')[0].trim()
   if (!a || /^(method|produces|consumes)\b/.test(a)) return { url: '' }
   let url = '', ok = true
@@ -344,7 +351,7 @@ for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
       if (verb === 'REQUEST') verb = mp[2]?.match(/RequestMethod\.(\w+)/)?.[1] ?? 'ANY'
       const mpath = mapPath(mp[2], cls)
       if (mpath.unresolved) notes.unresolvedUrl.push({ file: f, text: `${cls} (${src(f, i + 1)}) — 매핑 주소의 상수를 풀지 못했다: ${mpath.unresolved.slice(0, 50)}` })
-      pending = { verb, sub: mpath.url, line: i + 1 }
+      pending = { verb, sub: mpath.url, line: i + 1, ...(mpath.alts?.length ? { alts: mpath.alts } : {}) }
       if (!METHOD_DECL.test(l.replace(mp[0], ''))) continue
     }
     const md = l.match(METHOD_DECL) ?? (mp ? l.replace(mp[0], '').match(METHOD_DECL) : null) // 어노테이션과 메서드가 한 줄에 있는 경우
@@ -363,6 +370,7 @@ for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
       if (n !== i + 1 || oneLine) for (const c of s.matchAll(/(?<![\w.])(\w+)\s*\(/g)) if (!KEYWORDS.has(c[1])) m.bare.add(c[1])
     }
     if (!info.methods.has(name)) info.methods.set(name, m)
+    else if (info.controller && m.mapping && info.methods.get(name).mapping) info.methods.set(`${name}#${m.line}`, m) // 이름이 같아도 주소가 따로 있으면 다른 API 다
     else { const o = info.methods.get(name); o.calls.push(...m.calls); m.bare.forEach((b) => o.bare.add(b)); o.mapping ??= m.mapping } // 같은 이름의 메서드는 합친다
     i += Math.max(body.length - 1, 0)
   }
@@ -407,8 +415,9 @@ for (const info of classes.values()) {
   for (const [name, m] of info.methods) {
     if (!m.mapping) continue
     const url = joinPath(info.base, m.mapping.sub)
-    const id = addNode(`api:${m.mapping.verb} ${url}`, 'api', `${info.cls}.${name}`, src(info.f, m.mapping.line), info.f)
+    const id = addNode(`api:${m.mapping.verb} ${url}`, 'api', `${info.cls}.${name.split('#')[0]}`, src(info.f, m.mapping.line), info.f)
     apiByKey.set(`${m.mapping.verb} ${normUrl(url)}`, id)
+    for (const alt of m.mapping.alts ?? []) { const k = `${m.mapping.verb} ${normUrl(joinPath(info.base, alt))}`; if (!apiByKey.has(k)) apiByKey.set(k, id) }
     follow(id, info, name)
   }
 }
@@ -473,13 +482,13 @@ function findCalls(text, from, to, baseConsts, file) {
   // const { post, get } = useRequest() 처럼 꺼낸 메서드를 직접 부르는 경우
   const bare = new Map()
   for (const m of text.matchAll(/\{([^{}]*)\}\s*=\s*(?:await\s+)?[\w$.]*(?:http|axios|request|api|client|ajax|fetch)[\w$]*\s*(?:\([^)]*\))?/gi)) for (const p of m[1].split(',')) { const [o, a] = p.trim().split(/\s*:\s*/); if (/^(get|post|put|delete|patch)$/i.test(o)) bare.set((a ?? o).trim(), o.toUpperCase()) }
-  for (const [local, verb] of bare) for (const m of part.matchAll(new RegExp('(?<![\\w$.])' + local + '\\s*(?:<[^>()]*>)?\\(\\s*((?:`[^`]*`|\'[^\'\\n]*\'|"[^"\\n]*"|[^,)\\n\'"`])+)', 'g'))) {
+  for (const [local, verb] of bare) for (const m of part.matchAll(new RegExp('(?<![\\w$.])' + local + '\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(\\s*((?:`[^`]*`|\'[^\'\\n]*\'|"[^"\\n]*"|[^,)\\n\'"`])+)', 'g'))) {
     consts = constsAt(from + m.index)
     const url = evalUrl(m[1].trim(), consts), line = lineAt(text, from + m.index)
     if (url) out.push({ verb, url, file, line, pos: from + m.index, via: [file] })
     else notes.unresolvedUrl.push({ file, text: `${verb} ${m[1].trim().slice(0, 50)} (${src(file, line)}) — 주소가 상수·변수다` })
   }
-  for (const m of part.matchAll(/([\w$.]*)\s*\.\s*(get|post|put|delete|patch)\s*(?:<[^>()]*>)?\(\s*((?:`[^`]*`|'[^'\n]*'|"[^"\n]*"|[^,)\n'"`])+)/gi)) {
+  for (const m of part.matchAll(/([\w$.]*)\s*\.\s*(get|post|put|delete|patch)\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\(\s*((?:`[^`]*`|'[^'\n]*'|"[^"\n]*"|[^,)\n'"`])+)/gi)) {
     const arg = m[3].trim(), isLit = /^['"`]/.test(arg)
     if (!HTTPISH.test(m[1]) && !(isLit && /^['"`](\/|https?:|\$\{)/.test(arg))) continue
     consts = constsAt(from + m.index)
@@ -487,7 +496,20 @@ function findCalls(text, from, to, baseConsts, file) {
     if (url) out.push({ verb: m[2].toUpperCase(), url, file, line, pos: from + m.index, via: [file] })
     else if (HTTPISH.test(m[1])) notes.unresolvedUrl.push({ file, text: `${m[2].toUpperCase()} ${arg.slice(0, 50)} (${src(file, line)}) — 주소가 상수·변수다` })
   }
-  for (const m of part.matchAll(/\b(\w*(?:request|http|axios|fetch|ajax)\w*)\s*(?:<[^>()]*>)?\(\s*\{((?:[^{}]|\$\{[^}]*\})*?\burl\s*:(?:[^{}]|\$\{[^}]*\})*?)\}/gi)) { // request({ url, method })
+  for (const m0 of part.matchAll(/\b(\w*(?:request|http|axios|fetch|ajax)\w*)\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\(\s*\{/gi)) { // request({ url, method })
+    // 객체의 끝을 중괄호 짝으로 찾고, 안쪽 객체(headers: { ... })는 비워서 맨 바깥의 url, method 만 본다
+    const open = m0.index + m0[0].length - 1
+    let d = 0, tpl = 0, end = -1, flat = ''
+    for (let i = open; i < part.length && i < open + 4000; i++) {
+      const ch = part[i]
+      if (ch === '{' && part[i - 1] === '$') tpl++ // 템플릿 문자열의 ${ } 는 객체가 아니다
+      else if (ch === '}' && tpl > 0) tpl--
+      else if (ch === '{') { d++; if (d > 1) continue }
+      else if (ch === '}') { d--; if (d === 0) { end = i; break } if (d >= 1) continue }
+      if (d === 1) flat += ch
+    }
+    if (end < 0 || !/\burl\s*:/.test(flat)) continue
+    const m = { index: m0.index, 1: m0[1], 2: flat.slice(1) }
     const u = m[2].match(/\burl\s*:\s*([^,\n]+)/)?.[1], verb = (m[2].match(/\bmethod\s*:\s*['"`](\w+)['"`]/)?.[1] ?? 'GET').toUpperCase()
     consts = constsAt(from + m.index)
     const url = u && evalUrl(u, consts), line = lineAt(text, from + m.index)
@@ -585,8 +607,8 @@ function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -
 }
 function usesIn(mod, from, to) { // 이 구간에서 쓰는, 다른 모듈에서 가져온 이름
   const seg = mod.text.slice(from, to), out = []
-  const used = (local) => new RegExp(`(?<![\\w$.])${local}\\s*(?:<[^>()]*>)?\\(`).test(seg)
-  const membersUsed = (local) => [...new Set([...seg.matchAll(new RegExp(`(?<![\\w$.])${local}\\s*\\.\\s*(\\w+)\\s*(?:<[^>()]*>)?\\(`, 'g'))].map((m) => m[1]))]
+  const used = (local) => new RegExp(`(?<![\\w$.])${local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`).test(seg)
+  const membersUsed = (local) => [...new Set([...seg.matchAll(new RegExp(`(?<![\\w$.])${local}\\s*\\.\\s*(\\w+)\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`, 'g'))].map((m) => m[1]))]
   for (const im of mod.imports) {
     if (im.target.endsWith('.vue')) continue
     if (im.line >= lineAt(mod.text, from) && im.line <= lineAt(mod.text, to) && from !== 0) continue
@@ -628,12 +650,12 @@ function scanScreen(file, source) {
     let only = null
     if (u.local && /^use[A-Z]/.test(u.local)) { // const { a, b } = useX()  또는  const api = useX(); api.a()
       only = new Set()
-      for (const m of text.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<[^>()]*>)?\\(`, 'g'))) for (const p of m[1].split(',')) { const k = p.trim().split(/[:=\s]/)[0]; if (k && !k.startsWith('...')) only.add(k) }
-      for (const m of text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<[^>()]*>)?\\(`, 'g'))) for (const k of text.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*\\.\\s*(\\w+)`, 'g'))) only.add(k[1])
+      for (const m of text.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`, 'g'))) for (const p of m[1].split(',')) { const k = p.trim().split(/[:=\s]/)[0]; if (k && !k.startsWith('...')) only.add(k) }
+      for (const m of text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`, 'g'))) for (const k of text.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*\\.\\s*(\\w+)`, 'g'))) only.add(k[1])
     }
     const r = resolveExport(u.target, u.name, 0, new Set(), only)
     const local = u.name.split('.').pop()
-    const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<[^>()]*>)?\\(`))
+    const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`))
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
     for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), ...(c.fn ? { fn: c.fn } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
@@ -671,16 +693,22 @@ function depths(text) { // 각 위치의 괄호 깊이 (문자열·주석은 건
   return d
 }
 const menus = []
-// 메뉴 이름 자료 (사람이 넣는다. 없어도 된다): data/raw/menus.csv — 머리줄 route,name[,id]
-const menuNames = new Map()
+// 메뉴 이름 자료 (사람이 넣는다. 없어도 된다): data/raw/menus.csv — 머리줄 route,name[,id][,component]
+// component: 메뉴가 여는 화면 파일 (메뉴와 화면의 연결이 DB에 있는 프로젝트. 예: system/user/index). 라우트에 없는 화면에 이름을 붙인다
+const menuNames = new Map(), menuByComp = new Map()
+const compKey = (v) => v.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\.vue$/i, '').replace(/\/index$/i, '').toLowerCase()
 {
   const f = path.join(root, 'data/raw/menus.csv')
   if (fs.existsSync(f)) {
     const rows = read(f).replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(',').map((x) => x.trim().replace(/^"|"$/g, '')))
     const head = (rows.shift() || []).map((h) => h.toLowerCase()), ix = (...ks) => ks.map((k) => head.indexOf(k)).find((i) => i >= 0) ?? -1
-    const ir = ix('route', 'path'), inn = ix('name', 'title'), ii = ix('id', 'menuid')
-    if (ir < 0 || inn < 0) console.error('data/raw/menus.csv: 머리줄에 route, name 이 있어야 한다. 건너뛴다.')
-    else for (const r of rows) if (r[ir] && r[inn]) menuNames.set(r[ir], { name: r[inn], id: ii >= 0 ? r[ii] : '' })
+    const ir = ix('route', 'path'), inn = ix('name', 'title', 'menu_name'), ii = ix('id', 'menuid', 'menu_id'), ic = ix('component', 'view', 'file')
+    if ((ir < 0 && ic < 0) || inn < 0) console.error('data/raw/menus.csv: 머리줄에 name 과, route 나 component 가 있어야 한다. 건너뛴다.')
+    else for (const r of rows) if (r[inn]) {
+      const v = { name: r[inn], id: ii >= 0 ? r[ii] || '' : '' }
+      if (ir >= 0 && r[ir]) menuNames.set(r[ir], v)
+      if (ic >= 0 && r[ic]) menuByComp.set(compKey(r[ic]), v)
+    }
   }
 }
 const routes = [] // 모든 라우트 파일에서 모은 뒤, 메뉴와 딸린 화면으로 나눈다
@@ -754,7 +782,8 @@ for (const f of feFiles) {
   }
 }
 // 라우터에 없는 담당 화면도 뽑는다 (팝업, 탭, 라우트가 DB에 있는 경우)
-if (hasScope) for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has(f)) scanScreen(f, src(f, 1))
+// 앱의 뼈대 파일(App.vue)과 틀(layout 폴더)은 화면이 아니므로 뺀다
+for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has(f) && !/(^|[\\/])(App\.vue$|layouts?[\\/])/i.test(f)) scanScreen(f, src(f, 1))
 
 // ================= 화면과 컴포넌트 구분 =================
 // 화면: 라우트가 직접 여는 것, 또는 다른 .vue 가 불러 쓰지 않는 것 (메뉴가 DB에만 있는 경우의 화면)
@@ -769,6 +798,25 @@ if (hasScope) for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !
   const fixed = [...edges.values()].map((e) => ({ ...e, from: rename.get(e.from) ?? e.from, to: rename.get(e.to) ?? e.to }))
   edges.clear()
   for (const e of fixed) edges.set(`${e.from}|${e.to}|${e.type}`, e)
+}
+// ================= 라우트에 없는 화면 =================
+// 메뉴와 화면의 연결이 DB에 있는 프로젝트는 라우트 파일에 화면이 없다. 그런 담당 화면은 화면 하나를 항목 하나로 넣어 정리 단위가 되게 한다 (noRoute 표시).
+// 이름은 data/raw/menus.csv 의 component 열로 줄 수 있다. 없으면 화면 파일의 경로로 붙인다.
+{
+  const next = new Map()
+  for (const e of edges.values()) if (e.type === 'opens' || e.type === 'uses') (next.get(e.from) ?? next.set(e.from, []).get(e.from)).push(e.to)
+  const reached = new Set(), st = [...nodes.values()].filter((n) => n.type === 'menu').map((n) => n.id)
+  while (st.length) { const x = st.pop(); if (reached.has(x)) continue; reached.add(x); st.push(...(next.get(x) ?? [])) }
+  for (const n of [...nodes.values()]) {
+    if (n.type !== 'screen' || n.outside || reached.has(n.id)) continue
+    const key = n.id.slice(7).replace(/\.vue$/i, '').replace(/\/index$/i, ''), parts = key.toLowerCase().split('/')
+    let csv = null
+    for (let k = 0; k < parts.length && !csv; k++) csv = menuByComp.get(parts.slice(k).join('/')) ?? null // 설정한 값이 경로의 뒷부분과 같으면 맞는 것으로 본다
+    const short = key.split('/').filter((x) => !/^(views?|pages?|src|modules?)$/i.test(x)).slice(-2).join('/') || key
+    const id = addNode(`menu:${csv?.id || '@' + key}`, 'menu', csv?.name ?? short, n.source, null, { noRoute: true, ...(csv?.name ? {} : { noTitle: true }) })
+    addEdge(id, n.id, 'opens', n.source)
+    menus.push(id)
+  }
 }
 
 // ================= 범위로 거르기 =================
@@ -844,7 +892,8 @@ const comp = own('component')
 const scWithApi = sc.filter((n) => reach(n.id).some((x) => x.type === 'api')).length
 const apToSql = ap.filter((n) => reach(n.id).some((x) => x.type === 'sql')).length
 const sqWithTable = sq.filter((n) => (out2.get(n.id) ?? []).some((e) => e.type === 'reads' || e.type === 'writes')).length
-const routed = new Set(myMenus.flatMap((m) => [m, ...reach(m).map((x) => x.id)]))
+const routeMenus = myMenus.filter((m) => !byId.get(m).noRoute), noRouteMenus = myMenus.filter((m) => byId.get(m).noRoute)
+const routed = new Set(routeMenus.flatMap((m) => [m, ...reach(m).map((x) => x.id)]))
 const unroutedScreens = sc.filter((n) => !routed.has(n.id))
 const orphanApi = ap.filter((n) => !E.some((e) => e.to === n.id))
 const orphanSql = sq.filter((n) => !E.some((e) => e.to === n.id))
@@ -856,7 +905,9 @@ const secs = ((Date.now() - t0) / 1000).toFixed(1)
 const warns = []
 for (const n of rawDb.notes) warns.push(n)
 if (!myMenus.length) warns.push(`**담당 메뉴를 하나도 찾지 못했다.** 위키는 메뉴 단위로 정리하므로 이 상태로는 진행하기 어렵다. 전체 라우트는 ${routes.length}개 찾았다. 의심할 것: (1) 담당 범위에 프론트 모듈 폴더가 빠졌다 (2) 라우트의 component 를 이 도구가 모르는 방식으로 쓴다 (3) 메뉴와 화면의 연결이 DB에만 있다. 아래 "화면 파일을 찾지 못한 라우트"와 "메뉴에서 닿지 않는 담당 화면"을 본다.`)
-else if (sc.length && unroutedScreens.length / sc.length > 0.5) warns.push(`담당 화면의 절반 이상(${unroutedScreens.length}/${sc.length})이 메뉴에서 닿지 않는다. 라우트 인식이 일부만 된 것일 수 있다.`)
+// 알림: 진행을 막지는 않지만 알고 있어야 하는 것
+const infos = []
+if (noRouteMenus.length) infos.push(`라우트에 없는 담당 화면 ${noRouteMenus.length}개를 화면 하나가 항목 하나인 단위로 넣었다 (라우트에서 찾은 메뉴는 ${routeMenus.length}개). 메뉴와 화면의 연결이 DB에 있는 프로젝트라면 정상이다. 메뉴 이름을 붙이려면 \`data/raw/menus.csv\`(머리줄 \`name,component\`)에 메뉴 이름과 화면 파일 경로를 넣는다. **라우트 파일이 담당 범위에 있는데도 이렇게 나오면 도구가 라우트를 읽지 못한 것이다.** 아래 "메뉴에서 닿지 않는 담당 화면"과 라우트 파일의 형태를 보고한다.`)
 if (sc.length >= 3 && scWithApi === 0) warns.push(`**담당 화면에서 API 호출을 하나도 찾지 못했다.** 아래 "주소를 풀지 못한 호출"의 형태를 확인한다. 이 상태로는 화면에서 백엔드로 이어지지 않아, 메뉴를 정리할 때 파일을 일일이 지정해야 한다.`)
 if (hasScope) for (const [a, dir] of Object.entries(aliases)) {
   const mineFiles = allFiles.filter((f) => aliasOf(f) === a && inScope(f)), has = (re) => mineFiles.some((f) => re.test(f)), any = (re) => allFiles.some((f) => aliasOf(f) === a && re.test(f))
@@ -869,7 +920,7 @@ const missingInc = [...notes.missingInclude].filter(([, v]) => !hasScope || v.mi
 const rows = myMenus.map((m) => {
   const r = reach(m), c = (t) => r.filter((n) => n.type === t).length
   const tables = r.filter((n) => n.type === 'table').map((n) => n.name)
-  return `| ${byId.get(m).name} | ${m.slice(5)} | ${byId.get(m).route} | ${c('screen')} | ${c('component')} | ${c('api')} | ${c('sql')} | ${tables.slice(0, 8).join(', ') + (tables.length > 8 ? ` 외 ${tables.length - 8}` : '') || '-'} |`
+  return `| ${byId.get(m).name} | ${m.slice(5)} | ${byId.get(m).route ?? '(라우트 없음)'} | ${c('screen')} | ${c('component')} | ${c('api')} | ${c('sql')} | ${tables.slice(0, 8).join(', ') + (tables.length > 8 ? ` 외 ${tables.length - 8}` : '') || '-'} |`
 })
 const list = (title, arr, max = 200) => `## ${title} (${arr.length}건)\n\n${arr.length ? arr.slice(0, max).map((x) => `- ${x}`).join('\n') + (arr.length > max ? `\n- … 외 ${arr.length - max}건` : '') : '없음'}\n`
 const scopeText = hasScope ? Object.entries(scope).map(([a, ps]) => ps.map((p) => `${a}:${p || '(전체)'}`).join(', ')).join(', ') : '전체 (담당 범위를 지정하지 않음)'
@@ -885,6 +936,10 @@ fs.writeFileSync(path.join(root, 'data/skeleton-report.md'), `# 뼈대 추출 �
 ## 경고 (${warns.length}건)
 
 ${warns.length ? warns.map((w) => `- ${w}`).join('\n') : '없음'}
+
+## 알림 (${infos.length}건)
+
+${infos.length ? infos.map((w) => `- ${w}`).join('\n') : '없음'}
 
 ## 개수
 
@@ -919,7 +974,7 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 
 ## 담당 메뉴별 요약
 
-${noTitle ? `메뉴 이름을 소스에서 찾지 못한 메뉴가 ${noTitle}개다(라우트 이름이나 주소로 표시했다). 이름을 넣으려면 \`data/raw/menus.csv\`(머리줄 \`route,name\`)에 화면 주소와 메뉴 이름을 적고 다시 추출한다.\n\n` : ''}| 메뉴 | 메뉴 ID | 화면 주소 | 화면 | 컴포넌트 | API | SQL | 테이블 |
+${noTitle ? `메뉴 이름을 소스에서 찾지 못한 메뉴가 ${noTitle}개다(라우트 이름이나 주소로 표시했다). 이름을 넣으려면 \`data/raw/menus.csv\`(머리줄 \`route,name\`. 라우트에 없는 화면은 \`name,component\`)에 화면 주소나 화면 파일과 메뉴 이름을 적고 다시 추출한다.\n\n` : ''}| 메뉴 | 메뉴 ID | 화면 주소 | 화면 | 컴포넌트 | API | SQL | 테이블 |
 |---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 
@@ -954,5 +1009,6 @@ console.log(`담당: 메뉴 ${myMenus.length}, 화면 ${sc.length}, 컴포넌트
 console.log(`연결률: 화면→API ${pct(scWithApi, sc.length)}, API→SQL ${pct(apToSql, ap.length)}, SQL→테이블 ${pct(sqWithTable, sq.length)}, 메뉴→화면 ${pct(sc.length - unroutedScreens.length, sc.length)}`)
 console.log(`직접 확인: 주소 못 푼 호출 ${mineOnly(notes.unresolvedUrl).length}, 컨트롤러 못 찾음 ${mineOnly(notes.unmatched).length}, 매퍼 SQL 못 찾음 ${mineOnly(notes.unresolvedJava).length}, 동적 SQL ${mineOnly(notes.dynamicSql).length}`)
 if (warns.length) console.log(`\n경고 ${warns.length}건:\n` + warns.map((w) => '- ' + w.replace(/\*\*/g, '')).join('\n') + '\n')
+if (infos.length) console.log(`알림 ${infos.length}건:\n` + infos.map((w) => '- ' + w.replace(/\*\*/g, '').replace(/`/g, '')).join('\n') + '\n')
 console.log(`테이블 관계 ${relations.length}개 (조인에서 ${relations.filter((r) => r.basis !== 'db').length}, DB 선언 ${relations.filter((r) => r.basis !== 'join').length})`)
 console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-relations.csv, data/skeleton-report.md')

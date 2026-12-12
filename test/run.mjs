@@ -23,6 +23,7 @@ function copyTree(from, to, crlf) {
 const CASES = [
   { name: 'claim (샘플 기본)', fe: 'sample/sample-frontend', be: 'sample/sample-backend', scope: [['FE', 'src/modules/claim'], ['BE', 'src/main/java/com/sample/claim'], ['BE', 'src/main/resources/mapper/claim']],
     menus: 2, has: [], not: [], rate: 100 },
+  { name: '담당 범위 없이 전체', fe: 'sample/sample-frontend', be: 'sample/sample-backend', scope: [], menus: 7, has: [], not: [], idNot: ['menu:@layouts/MainLayout', 'menu:@App', 'screen:layouts/MainLayout.vue'] },
   { name: 'shop (변수로 받은 라우트, 지역 객체 주소)', fe: 'sample/sample-frontend', be: 'sample/sample-backend', scope: [['FE', 'src/modules/shop'], ['BE', 'src/main/java/com/sample/shop'], ['BE', 'src/main/resources/mapper/shop']],
     menus: 2, rate: 100, context: 'shopOrderListPage',
     has: ['menu:/app/shop/order>screen:modules/shop/order/views/ShopOrderListPage.vue', 'menu:/app/shop/order>screen:modules/shop/order/views/ShopOrderEditPage.vue',
@@ -30,11 +31,12 @@ const CASES = [
       'DeliveryListPage.vue>api:POST /api/shop/delivery/getDeliveryList', 'ShopOrderListPage.vue>component:modules/shop/order/components/OrderStatusRenderer.vue', 'service:ShopOrderService.saveOrder>service:ShopOrderTxService.saveOrderTx'],
     not: ['ShopOrderListPage.vue>api:POST /api/shop/order/saveOrder', 'ShopOrderEditPage.vue>api:POST /api/shop/order/deleteOrder'] },
   { name: 'variants (여러 작성 방식)', fe: 'test/variants/fe', be: 'test/variants/be', scope: [['FE', 'src/modules/biz'], ['BE', 'src/main/java/com/x/biz'], ['BE', 'src/main/resources/mapper/biz']],
-    menus: 4, menuNames: ['에이 목록', 'bList', 'cList', 'dList'], context: '에이 목록',
+    menus: 6, menuNames: ['에이 목록', 'bList', 'cList', 'dList', 'e/EOrphanPage', '재고 화면'], context: '에이 목록',
+    noRoute: ['menu:@modules/biz/e/views/EOrphanPage>screen:modules/biz/e/views/EOrphanPage.vue', 'menu:@modules/biz/e/views/stock>screen:modules/biz/e/views/stock/index.vue'],
     has: ['menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'menu:/biz/b>screen:modules/biz/b/views/BPopup.vue', 'menu:/biz/c>screen:modules/biz/c/views/CDetailPage.vue', 'menu:/biz/d>screen:modules/biz/d/views/DListPage.vue',
       'AListPage.vue>api:POST /api/biz/a/getList', 'AListPage.vue>component:modules/biz/a/components/AGrid.vue', 'AGrid.vue>component:modules/biz/a/components/ARenderer.vue',
-      'AEditPage.vue>api:POST /api/biz/a/save', 'AEditPage.vue>api:GET /api/biz/a/getDetail/{id}', 'BListPage.vue>api:GET /api/biz/b/list', 'CListPage.vue>api:GET /api/biz/c/list', 'api:POST /api/biz/a/save>service:BizService.save'],
-    not: ['AListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'AEditPage.vue>api:DELETE /api/biz/a/remove', 'BListPage.vue>api:POST /api/biz/b/dup/save', 'BPopup.vue>api:POST /api/biz/dup/save', 'BPopup.vue>api:POST /api/biz/b/dup/save'],
+      'AEditPage.vue>api:POST /api/biz/a/save', 'AEditPage.vue>api:GET /api/biz/a/getDetail/{id}', 'BListPage.vue>api:GET /api/biz/b/list', 'CListPage.vue>api:GET /api/biz/c/list', 'DListPage.vue>api:GET /api/biz/c/{id}', 'DListPage.vue>api:POST /api/biz/c/avatar', 'DListPage.vue>api:GET /api/biz/c/list', 'DListPage.vue>api:POST /api/biz/b/update/status/{id}', 'api:POST /api/biz/b/update/status/{id}>service:BizService.save', 'DListPage.vue>api:POST /api/biz/a/save', 'DListPage.vue>api:DELETE /api/biz/a/remove', 'api:POST /api/biz/a/save>service:BizService.save'],
+    not: ['api:POST /api/biz/b/update/{id}>service:BizService.save', 'AListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'AEditPage.vue>api:DELETE /api/biz/a/remove', 'BListPage.vue>api:POST /api/biz/b/dup/save', 'BPopup.vue>api:POST /api/biz/dup/save', 'BPopup.vue>api:POST /api/biz/b/dup/save'],
     report: ['2개라 고르지 못했다', 'refid="Missing.frag"'], reportNot: ['CommonMapper.paging'],
     joins: ['TB_CUST.ID=TB_ORD.CUST_ID', 'TB_ORD.ID=TB_ORD_ITEM.ORD_ID', 'TB_DEPT.DEPT_CD=TB_ORD.DEPT_CD', 'TB_FILE.FILE_GRP_ID=TB_ORD.FILE_GRP_ID', 'TB_CUST.GRADE_CD=TB_GRADE.CD', 'TB_MEMO.CUST_ID=TB_VIP.ID',
       'TB_ORD.REG_ID=TB_USER.USER_ID', 'TB_CODE.CD=TB_ORD.ST', 'TB_CODE.GRP=TB_ORD.KIND', 'TB_DEPT.DEPT_CD=TB_DEPT.UP_DEPT_CD', 'TB_ORD.ID=TB_SHIP.ORD_ID', 'TB_ORD.ID=TB_PAY.ORD_ID',
@@ -58,6 +60,7 @@ for (const crlf of [false, true]) {
       if (f.endsWith('.sql')) { const code = t.replace(/--[^\n]*/g, ''); ok((code.match(/;/g) || []).length === 3 && !/\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|EXEC)\b/i.test(code), `sql/${f}: 쿼리가 3개가 아니거나 조회가 아닌 문장이 있다`) }
     }
     fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(base, 'src', c.fe)} |\n| BE | 백엔드 | ${path.join(base, 'src', c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`.replace(/\n/g, crlf ? '\r\n' : '\n'))
+    if (c.noRoute) { fs.mkdirSync(path.join(wiki, 'data/raw'), { recursive: true }); fs.writeFileSync(path.join(wiki, 'data/raw/menus.csv'), ['route,name,component', '/biz/a,에이 목록,', ',재고 화면,e/views/stock/index', ''].join(crlf ? '\r\n' : '\n')) } // 메뉴가 DB에 있는 경우: 화면 파일로 이름을 준다
     if (c.raw) { // DB에서 뽑아 넣는 파일: 엑셀로 저장한 것(CP949, 따옴표 안의 줄바꿈)과 다른 구분자·머리줄 이름도 읽어야 한다
       const raw = path.join(wiki, 'data/raw'); fs.mkdirSync(raw, { recursive: true })
       const nl = crlf ? '\r\n' : '\n'
@@ -74,7 +77,10 @@ for (const crlf of [false, true]) {
     ok(mine.length === c.menus, `담당 메뉴 ${c.menus}개를 기대했는데 ${mine.length}개`)
     for (const nm of c.menuNames ?? []) ok(mine.some((m) => m.name === nm), `메뉴 이름 없음: ${nm}`)
     const edge = (spec) => { const [f, t] = spec.split('>'); return E.some((e) => e.from.endsWith(f) && e.to === t) }
+    for (const x of c.idNot ?? []) ok(!N.some((n) => n.id === x), `틀(레이아웃)이나 앱 파일은 화면 항목이 아니다: ${x}`)
     for (const h of c.has) ok(edge(h), `연결이 있어야 한다: ${h}`)
+    for (const h of c.noRoute ?? []) { const [m] = h.split('>'); ok(edge(h) && N.find((n) => n.id === m)?.noRoute === true && N.find((n) => n.id === m)?.route === undefined, `라우트에 없는 화면이 화면 단위 항목으로 들어가야 한다: ${h}`) }
+    if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 2개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 78% \(7\/9\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
     for (const h of c.not) ok(!edge(h), `연결이 없어야 한다: ${h}`)
     if (c.rate) ok(new RegExp(`담당 화면 중 API 호출을 찾은 화면 \\| ${c.rate}%`).test(rep), `화면→API ${c.rate}% 가 아니다`)
     for (const r of c.report ?? []) ok(rep.includes(r), `보고서에 있어야 한다: ${r}`)
