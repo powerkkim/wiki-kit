@@ -1,4 +1,4 @@
-// wiki-setup v0.11 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
+// wiki-setup v0.12 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-setup.mjs      (키트 저장소에서는  node setup.mjs)
 // 옵션: --no-open  브라우저를 자동으로 열지 않는다 / --port <번호>
 //
@@ -197,7 +197,8 @@ function find(body) { // 모듈 이름과 같은 이름의 폴더를 소스 위�
 }
 
 // ---------- 도구 실행 (정해진 것만) ----------
-const TOOLS = { extract: 'wiki-extract.mjs', atlas: 'wiki-atlas.mjs', lint: 'wiki-lint.mjs' }
+// pages: 전체 담당 메뉴의 위키 페이지를 뼈대로 만든다 (모델 없이. 사실 부분). 뼈대에 경고가 있으면 만들지 않는다
+const TOOLS = { extract: ['wiki-extract.mjs'], pages: ['wiki-agent.mjs', 'start', 'all'], atlas: ['wiki-atlas.mjs'], lint: ['wiki-lint.mjs'] }
 function runNode(script, args, cwd) {
   return new Promise((resolve) => {
     const t0 = Date.now()
@@ -213,6 +214,7 @@ function runNode(script, args, cwd) {
 function result() {
   const f = path.join(wikiDir, 'data', 'skeleton-nodes.json')
   const out = { hasSkeleton: fs.existsSync(f), hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [], warnings: [] }
+  { const md = path.join(wikiDir, 'menus'); out.pages = fs.existsSync(md) ? fs.readdirSync(md).filter((x) => x.endsWith('.md') && !x.startsWith('_')).length : 0 }
   const rep = path.join(wikiDir, 'data', 'skeleton-report.md')
   if (fs.existsSync(rep)) out.warnings = (readText(rep).split(/^## 경고.*$/m)[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, ''))
   if (out.hasSkeleton) {
@@ -256,7 +258,14 @@ const API = {
   run: async (b) => {
     needWiki()
     if (!Object.hasOwn(TOOLS, b.tool)) throw new Error('실행할 수 없는 도구다')
-    const r = await runNode(path.join(wikiDir, 'tools', TOOLS[b.tool]), [], wikiDir)
+    if (b.tool === 'pages') {
+      const cur = result()
+      if (!cur.hasSkeleton) return { code: 2, out: '뼈대가 아직 없다. 먼저 뼈대를 뽑는다.', ms: 0, result: cur }
+      if (cur.warnings.length) return { code: 2, out: `뼈대에 경고가 ${cur.warnings.length}건 있어 위키 페이지를 만들지 않았다. 틀린 뼈대로 페이지를 만들지 않기 위해서다. 경고를 먼저 해결한다.\n` + cur.warnings.map((w) => '- ' + w).join('\n'), ms: 0, result: cur }
+      if (!cur.menus.length) return { code: 2, out: '담당 메뉴가 없어 만들 페이지가 없다.', ms: 0, result: cur }
+    }
+    const [script, ...args] = TOOLS[b.tool]
+    const r = await runNode(path.join(wikiDir, 'tools', script), args, wikiDir)
     return { ...r, result: result() }
   },
   result: () => { needWiki(); return result() },

@@ -1,4 +1,4 @@
-// wiki-agent v0.13 — 메뉴 하나를 끝까지 정리하는 에이전트 (외부 패키지 없음)
+// wiki-agent v0.15 — 메뉴 하나를 끝까지 정리하는 에이전트 (외부 패키지 없음)
 //
 // 생각: 모델에게 "페이지를 써라"고 맡기지 않는다. 일을 이 프로그램이 쥐고, 모델에게는 작은 질문만 한다.
 //   1) 뼈대(추출 결과)로 알 수 있는 것은 모델 없이 채운다. (흐름, 화면, API, SQL, 테이블)
@@ -23,6 +23,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const root = process.cwd()
 const args = process.argv.slice(2), cmd = args[0]
@@ -368,7 +369,15 @@ ${todo.map((t) => `- ${t}`).join('\n') || '없음'}
 function writeAll(menu, state) {
   const slug = slugOf(menu), rel = `menus/${slug}.md`
   fs.mkdirSync(path.join(root, 'menus'), { recursive: true })
-  fs.writeFileSync(path.join(root, rel), buildPage(menu, state))
+  // 에이전트가 마지막으로 쓴 뒤에 누가 고친 페이지는 덮어쓰지 않는다 (--force 를 주면 덮어쓴다)
+  const pf = path.join(root, rel), text = buildPage(menu, state), norm = (t) => t.replace(/\r\n?/g, '\n'), sum = (t) => createHash('sha1').update(norm(t)).digest('hex')
+  const cur0 = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : null
+  if (cur0 != null && norm(cur0) !== norm(text) && sum(cur0) !== state.pageSum && !args.includes('--force')) {
+    console.log(`${rel}: 손으로 고친 페이지라 덮어쓰지 않았다. 새로 조립하려면 node tools/wiki-agent.mjs build ${slug} --force`)
+    return rel
+  }
+  fs.writeFileSync(pf, text)
+  state.pageSum = sum(text); save(state)
   // 데이터: 이 메뉴 항목에 페이지를 건다
   const nf = path.join(root, 'data/nodes.json'), list = readJson(nf, [])
   const cur = list.find((n) => n.id === menu.id)
@@ -406,7 +415,7 @@ function start(menu, order = 0) {
   const old = loadState(menu)
   const tasks = makeTasks(menu)
   if (old) for (const t of tasks) { const o = old.tasks.find((x) => x.id === t.id && x.status !== 'pending'); if (o && t.kind !== 'summary') Object.assign(t, o) } // 이미 답을 받은 질문은 다시 묻지 않는다
-  const state = { menu: menu.id, name: menu.name, started: old?.started ?? new Date().toISOString(), order, tasks }
+  const state = { menu: menu.id, name: menu.name, started: old?.started ?? new Date().toISOString(), order, tasks, ...(old?.pageSum ? { pageSum: old.pageSum } : {}) }
   save(state)
   return state
 }
