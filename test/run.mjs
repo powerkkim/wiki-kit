@@ -35,7 +35,13 @@ const CASES = [
       'AListPage.vue>api:POST /api/biz/a/getList', 'AListPage.vue>component:modules/biz/a/components/AGrid.vue', 'AGrid.vue>component:modules/biz/a/components/ARenderer.vue',
       'AEditPage.vue>api:POST /api/biz/a/save', 'AEditPage.vue>api:GET /api/biz/a/getDetail/{id}', 'BListPage.vue>api:GET /api/biz/b/list', 'CListPage.vue>api:GET /api/biz/c/list', 'api:POST /api/biz/a/save>service:BizService.save'],
     not: ['AListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'AEditPage.vue>api:DELETE /api/biz/a/remove', 'BListPage.vue>api:POST /api/biz/b/dup/save', 'BPopup.vue>api:POST /api/biz/dup/save', 'BPopup.vue>api:POST /api/biz/b/dup/save'],
-    report: ['2개라 고르지 못했다', 'refid="Missing.frag"'], reportNot: ['CommonMapper.paging'] },
+    report: ['2개라 고르지 못했다', 'refid="Missing.frag"'], reportNot: ['CommonMapper.paging'],
+    joins: ['TB_CUST.ID=TB_ORD.CUST_ID', 'TB_ORD.ID=TB_ORD_ITEM.ORD_ID', 'TB_DEPT.DEPT_CD=TB_ORD.DEPT_CD', 'TB_FILE.FILE_GRP_ID=TB_ORD.FILE_GRP_ID', 'TB_CUST.GRADE_CD=TB_GRADE.CD', 'TB_MEMO.CUST_ID=TB_VIP.ID',
+      'TB_ORD.REG_ID=TB_USER.USER_ID', 'TB_CODE.CD=TB_ORD.ST', 'TB_CODE.GRP=TB_ORD.KIND', 'TB_DEPT.DEPT_CD=TB_DEPT.UP_DEPT_CD', 'TB_ORD.ID=TB_SHIP.ORD_ID', 'TB_ORD.ID=TB_PAY.ORD_ID',
+      'TB_REF.XA_ID=TB_XA.ID', 'TB_REF.XB_ID=TB_XB.ID', 'TB_MAIN.ID=TB_SUB.MAIN_ID', 'TB_NAME.ID=TB_SUB.NAME_ID', 'TB_ORD.ID=TB_TAG.ORD_ID', 'TB_CD_A.ID=TB_CD_B.A_ID', 'TB_MG_S.T_ID=TB_MG_T.ID', 'TB_UP_A.B_ID=TB_UP_B.ID', 'TB_UP_C.ID=TB_UP_D.C_ID', 'TB_NA_A.B_ID=TB_NA_B.ID', 'TB_NA_S.T_ID=TB_NA_T.ID'],
+    tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
+    joinsNot: ['TB_REF.XA_ID=TB_XB.ID', 'TB_REF.XB_ID=TB_XA.ID', 'TB_MAIN.ID=TB_SUB.NAME_ID', 'TB_NAME.ID=TB_SUB.MAIN_ID', 'TB_ORD.AMT=TB_ORD.TAX', 'RECENT.CUST_ID=TB_CUST.ID', 'TB_CUST.ID=TB_ORD.ID', 'TB_MG_S.NM=TB_MG_T.NM', 'TB_UP_A.B_NM=TB_UP_B.NM'],
+    joinCount: 23, colsNot: ['TB_ORD.RECENT', 'TB_ORD.TB_CUST', 'TB_ORD.C', 'TB_NA_A.B'], raw: true },
 ]
 for (const crlf of [false, true]) {
   const base = path.join(tmp, crlf ? 'crlf' : 'lf'), kit = path.join(base, 'wiki-kit')
@@ -46,7 +52,19 @@ for (const crlf of [false, true]) {
     console.log(`[${crlf ? 'CRLF' : 'LF'}] ${c.name}`)
     const wiki = path.join(base, 'wiki' + i)
     ok(run(kit, ['install.mjs', wiki]).code === 0, '설치 실패')
+    if (i === 0) for (const f of ['README.md', 'oracle.sql', 'postgresql.sql', 'mysql.sql', 'sqlserver.sql']) { // 테이블 정의서를 뽑는 쿼리: 설치되고, 세 개씩 있고, 조회만 한다
+      const fp = path.join(wiki, 'sql', f), t = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : ''
+      ok(t.length > 0, `sql/${f} 이 설치되지 않았다`)
+      if (f.endsWith('.sql')) { const code = t.replace(/--[^\n]*/g, ''); ok((code.match(/;/g) || []).length === 3 && !/\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|EXEC)\b/i.test(code), `sql/${f}: 쿼리가 3개가 아니거나 조회가 아닌 문장이 있다`) }
+    }
     fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(base, 'src', c.fe)} |\n| BE | 백엔드 | ${path.join(base, 'src', c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`.replace(/\n/g, crlf ? '\r\n' : '\n'))
+    if (c.raw) { // DB에서 뽑아 넣는 파일: 엑셀로 저장한 것(CP949, 따옴표 안의 줄바꿈)과 다른 구분자·머리줄 이름도 읽어야 한다
+      const raw = path.join(wiki, 'data/raw'); fs.mkdirSync(raw, { recursive: true })
+      const nl = crlf ? '\r\n' : '\n'
+      fs.writeFileSync(path.join(raw, 'columns.csv'), Buffer.concat([Buffer.from(['TABLE_NAME,COLUMN_NAME,DATA_TYPE,PK,COMMENTS', 'TB_ORD,ID,NUMBER(10),Y,"'].join(nl)), Buffer.from([0xc1, 0xd6, 0xb9, 0xae]), Buffer.from(['', 'ID, key"', 'TB_ORD,CUST_ID,NUMBER(10),,', 'TB_CUST,ID,NUMBER(10),Y,', 'tb_ord_item,ord_id,NUMBER(10),Y,', 'tb_ord_item,seq,NUMBER(3),Y,', 'TB_PAY,ORD_ID,NUMBER(10),Y,', ''].join(nl))]))
+      fs.writeFileSync(path.join(raw, 'fk.csv'), ['table_name\tcolumn_name\tref_table\tref_column\tname', 'TB_ORD\tCUST_ID\tTB_CUST\tID\tFK_ORD_CUST', 'TB_ORD\tWH_ID\tTB_WH\tID\tFK_ORD_WH', ''].join(nl))
+      fs.writeFileSync(path.join(raw, 'tables.csv'), '\uFEFF' + ['table;comment', 'TB_ORD;주문 머리', ''].join(nl))
+    }
     const ex = run(wiki, ['tools/wiki-extract.mjs'])
     ok(ex.code === 0, '추출 실패: ' + ex.out.slice(0, 300))
     if (ex.code !== 0) return
@@ -62,7 +80,27 @@ for (const crlf of [false, true]) {
     for (const r of c.report ?? []) ok(rep.includes(r), `보고서에 있어야 한다: ${r}`)
     for (const r of c.reportNot ?? []) ok(!rep.includes(r), `보고서에 없어야 한다: ${r}`)
     ok(!/\r/.test(JSON.stringify(N) + JSON.stringify(E)), '데이터에 CR 문자가 섞였다')
+    if (c.joins) {
+      const J = new Set(N.filter((n) => n.type === 'sql').flatMap((n) => (n.joins || []).map((j) => j.join('='))))
+      for (const j of c.joins) ok(J.has(j), `관계가 있어야 한다: ${j}`)
+      for (const j of c.joinsNot) ok(!J.has(j), `관계가 없어야 한다: ${j}`)
+      for (const t of c.tablesNot ?? []) ok(!N.some((n) => n.id === 'table:' + t), `테이블이 아니다 (WITH 이름이나 별칭): ${t}`)
+      for (const w of c.writes ?? []) { const [q, tc] = w.split('>'), [t, col] = tc.split('.'); const n = N.find((x) => x.type === 'sql' && x.name === q); ok(n?.cols?.[t]?.w?.includes(col) && E.some((e) => e.from === n.id && e.to === 'table:' + t && e.type === 'writes'), `값을 쓰는 컬럼으로 잡혀야 한다: ${w}`) }
+      for (const x of c.colsNot ?? []) { const [t, col] = x.split('.'); ok(!N.some((n) => n.type === 'sql' && [...(n.cols?.[t]?.r ?? []), ...(n.cols?.[t]?.w ?? [])].includes(col)), `컬럼이 아니다: ${x}`) }
+      for (const t of c.tables ?? []) ok(E.some((e) => e.to === 'table:' + t && e.from.startsWith('sql:')), `SQL이 쓰는 테이블로 잡혀야 한다: ${t}`)
+      ok(J.size === c.joinCount, `관계 ${c.joinCount}개를 기대했는데 ${J.size}개: ${[...J].filter((j) => !c.joins.includes(j)).join(', ')}`)
+      const rc = path.join(wiki, 'data/skeleton-relations.csv'), rel = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
+      ok(rel.startsWith('table,column,ref_table,ref_column,direction,basis,sql_count,sql_examples'), '관계 목록 파일(data/skeleton-relations.csv)이 없거나 머리줄이 다르다')
+      const line = (re) => rel.split(/\r?\n/).some((l) => re.test(l))
+      ok(line(/^TB_ORD,CUST_ID,TB_CUST,ID,fk,db\+join,1,/), 'DB에 선언되고 조인에도 나온 관계: ' + rel.slice(0, 300))
+      ok(line(/^TB_ORD,WH_ID,TB_WH,ID,fk,db,0,/), 'DB에만 선언된 관계가 빠졌다')
+      ok(line(/^TB_ORD_ITEM,ORD_ID,TB_ORD,ID,fk,join,1,/), '기본 키로 방향을 정한 관계(자식→부모)가 아니다')
+      ok(line(/^TB_ORD,ID,TB_PAY,ORD_ID,1:1,join,1,/), '양쪽이 모두 기본 키인 관계는 1:1 이어야 한다')
+      ok(line(/^TB_CUST,GRADE_CD,TB_GRADE,CD,unknown,join,1,/), '기본 키 정보가 없는 관계는 방향 모름이어야 한다')
+      ok(/관계 후보 \| 24/.test(rep), '보고서에 관계 수가 없다')
+    }
     ok(run(wiki, ['tools/wiki-atlas.mjs']).code === 0 && fs.existsSync(path.join(wiki, 'atlas.html')), '그림 생성 실패')
+    if (c.raw) { const html = fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8'); ok(html.includes('주문 ID, key') && html.includes('주문 머리') && html.includes('"relations":[') && html.includes('FK_ORD_WH'), 'DB에서 뽑은 컬럼 설명·테이블 설명·관계가 그림에 들어가지 않았다') }
     const lint = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '점검 오류: ' + lint.out.slice(-200))
     const ag = run(wiki, ['tools/wiki-agent.mjs', 'start', '전체']); ok(ag.code === 0, '에이전트 시작 실패: ' + ag.out.slice(0, 300))
     const l2 = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(l2.out) && new RegExp(`menus: 전체 ${c.menus} `).test(l2.out), '에이전트가 뼈대로 만든 초안이 점검을 통과하지 못했다: ' + l2.out.slice(0, 400))

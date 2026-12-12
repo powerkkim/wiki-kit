@@ -1,7 +1,7 @@
-// wiki-extract v0.13 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.14 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
-// 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
+// 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
 // 정규식 기반이라 놓치는 것이 있다. 결과는 "후보"이며, 페이지에 옮기기 전에 소스에서 확인한다.
 //
 // 범위: config.local.md 의 "소스 위치"는 연결을 따라가려고 읽는 전체 범위,
@@ -9,6 +9,7 @@
 //       결과에는 담당 항목과, 담당 항목이 닿거나 담당 항목을 부르는 항목만 담는다.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadRaw, buildRelations, relationsCsv } from './raw.mjs'
 
 const root = process.cwd()
 const t0 = Date.now()
@@ -106,18 +107,25 @@ function findFragment(ref, ns, mapper) {
   const parts = ref.split('.'), id = parts.pop(), last = parts.pop()
   return fragments.get(ref) ?? fragments.get(`${ns}.${ref}`) ?? fragments.get(`${mapper}#${ref}`) ?? (last ? fragments.get(`${last}#${id}`) : undefined) ?? (fragById.get(id)?.length === 1 ? fragById.get(id)[0] : undefined)
 }
+// <![CDATA[ ... ]]> 안의 부등호(<, <=)를 태그의 시작으로 보지 않게 지운다. 글자 수는 그대로 둔다 (줄 번호 계산에 쓴다)
+const uncdata = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (m, body) => ' '.repeat(9) + body.replace(/</g, ' ') + '   ')
 function tablesOf(sqlText) { // -> [{ name, kind, offset }]
-  const clean = sqlText.replace(/<!--[\s\S]*?-->/g, (s) => s.replace(/[^\n]/g, ' ')).replace(/<[^>]+>/g, (s) => s.replace(/[^\n]/g, ' ')).replace(/--[^\n]*/g, (s) => ' '.repeat(s.length)).replace(/\/\*[\s\S]*?\*\//g, (s) => s.replace(/[^\n]/g, ' '))
+  const clean = uncdata(sqlText).replace(/<!--[\s\S]*?-->/g, (s) => s.replace(/[^\n]/g, ' ')).replace(/<[^>]+>/g, (s) => s.replace(/[^\n]/g, ' ')).replace(/--[^\n]*/g, (s) => ' '.repeat(s.length)).replace(/\/\*[\s\S]*?\*\//g, (s) => s.replace(/[^\n]/g, ' '))
   const out = [], seen = new Set()
+  const U = clean.toUpperCase()
+  const cte = new Set([...U.matchAll(/\b([A-Z_]\w*)\s+AS\s*\(\s*(?:SELECT|WITH)\b/g)].map((m) => m[1])) // WITH 로 만든 이름은 테이블이 아니다
+  const aliasOf = new Map() // UPDATE C SET ... FROM TB_X C 처럼 별칭을 고치는 문장: 실제 테이블은 TB_X 다
+  for (const m of U.matchAll(TABLE_REF)) if (m[2]) aliasOf.set(m[2], m[1].split('.').pop())
   const hit = (t, re, kind) => {
     for (const m of t.matchAll(re)) {
-      const name = m[1].split('.').pop().toUpperCase()
-      if (NOT_TABLE.has(name) || /^[#$]/.test(m[1]) || seen.has(kind + name)) continue
+      let name = m[1].split('.').pop().toUpperCase()
+      if (kind === 'writes' && aliasOf.has(name) && aliasOf.get(name) !== name) name = aliasOf.get(name)
+      if (NOT_TABLE.has(name) || cte.has(name) || /^[#$]/.test(m[1]) || seen.has(kind + name)) continue
       seen.add(kind + name); out.push({ name, kind, offset: m.index })
     }
   }
   hit(clean, /\b(?:INSERT\s+INTO|MERGE\s+INTO|DELETE\s+FROM|UPDATE)\s+([A-Za-z_][\w.$]*)/gi, 'writes')
-  hit(clean.replace(/\bDELETE\s+FROM\s+[A-Za-z_][\w.$]*/gi, (s) => ' '.repeat(s.length)), /\b(?:FROM|JOIN)\s+([A-Za-z_][\w.$]*)/gi, 'reads')
+  hit(clean.replace(/\bDELETE\s+FROM\s+[A-Za-z_][\w.$]*/gi, (s) => ' '.repeat(s.length)), /\b(?:FROM|JOIN|USING)\s+([A-Za-z_][\w.$]*)/gi, 'reads')
   for (const it of fromItems(clean.toUpperCase())) { // FROM A a, B b 처럼 쉼표로 나열한 테이블
     const name = tableName(it.name)
     if (it.first || NOT_TABLE.has(name) || seen.has('reads' + name)) continue
@@ -128,6 +136,8 @@ function tablesOf(sqlText) { // -> [{ name, kind, offset }]
 // SQL 한 문장에서 종류, 컬럼, 테이블 사이의 관계를 뽑는다 (후보. 동적 SQL은 조건부로 표시한다)
 const SQL_KW = new Set('SELECT FROM WHERE AND OR NOT NULL IS IN LIKE BETWEEN EXISTS CASE WHEN THEN ELSE END AS ON JOIN LEFT RIGHT INNER OUTER FULL CROSS NATURAL GROUP BY ORDER HAVING UNION ALL DISTINCT ASC DESC LIMIT OFFSET INSERT INTO VALUES UPDATE SET DELETE MERGE USING MATCHED WITH TOP FETCH FIRST ROWS ONLY NEXT ROW OVER PARTITION ROWNUM SYSDATE SYSTIMESTAMP NOW CURRENT_TIMESTAMP CURRENT_DATE DUAL TRUE FALSE FOR ESCAPE ANY SOME INTERVAL NULLS LAST MINUS INTERSECT EXCEPT CONNECT START PRIOR LEVEL NOCYCLE RETURNING LATERAL TABLE'.split(' '))
 const tableName = (s) => s.split('.').pop()
+// 테이블 이름과 그 뒤의 별칭. 별칭 자리에 예약어가 오면 별칭으로 삼키지 않는다 (FROM A JOIN B 에서 JOIN 을 삼키면 B 를 놓친다)
+const TABLE_REF = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO|USING)\s+([A-Z_][\w.$]*)(?:\s+(?:AS\s+)?(?!(?:${[...SQL_KW].join('|')})\b)([A-Z_]\w*))?`, 'g')
 function fromItems(up) { // FROM 절의 쉼표 목록 (FROM A a, B b) -> [{ name, alias, offset }]
   const out = []
   for (const m of up.matchAll(/\bFROM\s+/g)) {
@@ -147,23 +157,79 @@ function fromItems(up) { // FROM 절의 쉼표 목록 (FROM A a, B b) -> [{ name
   }
   return out
 }
+// 조인 조건에서 테이블 사이의 관계를 찾는다 (DB에 FK가 없어도 SQL이 실제로 잇는 방식).
+// 별칭은 그것이 선언된 조회 범위(괄호 안의 SELECT, UNION 으로 나뉜 조각) 안에서 먼저 풀고, 없으면 바깥 범위에서 푼다.
+// 같은 별칭을 다른 테이블에 다시 쓰는 SQL에서 관계가 섞이지 않게 하기 위해서다. 안쪽 조회에 붙인 이름과 WITH 이름은 테이블이 아니므로 버린다.
+const WRAP = /\b(?:TRIM|LTRIM|RTRIM|UPPER|LOWER|TO_CHAR|TO_NUMBER|NVL|COALESCE|IFNULL|ISNULL|CAST|CONVERT)\s*\(\s*([A-Z_]\w*\.[A-Z_]\w*)\s*(?:,[^()]*|\bAS\s+\w+(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?)?\)/g
+function joinsOf(s0) {
+  let s = s0.replace(/[`"\[\]]/g, '')
+  for (let i = 0; i < 3; i++) s = s.replace(WRAP, ' $1 ') // TRIM(A.X) = B.Y 처럼 함수로 감싼 컬럼
+  const depth = new Int32Array(s.length + 1), sel = []
+  { const st = []; let d = 0
+    for (let i = 0; i < s.length; i++) { if (s[i] === '(') { st.push(i); d++ } else if (s[i] === ')') { const o = st.pop(); d = Math.max(0, d - 1); if (o != null && /^\s*(?:SELECT|WITH)\b/.test(s.slice(o + 1, o + 14))) sel.push([o + 1, i]) } depth[i + 1] = d } }
+  const ranges = [[0, s.length], ...sel]
+  for (const [a, b] of [...ranges]) { // UNION 등으로 나뉜 조각도 따로 본다
+    const cuts = []
+    for (const m of s.slice(a, b).matchAll(/\b(?:UNION(?:\s+ALL)?|MINUS|INTERSECT|EXCEPT)\b/g)) if (depth[a + m.index] === depth[a]) cuts.push([a + m.index, a + m.index + m[0].length])
+    if (cuts.length) { let p = a; for (const [c0, c1] of cuts) { ranges.push([p, c0]); p = c1 } ranges.push([p, b]) }
+  }
+  ranges.sort((x, y) => (x[1] - x[0]) - (y[1] - y[0]))
+  const maps = ranges.map(() => new Map()), order = ranges.map(() => [])
+  const at = (p) => ranges.findIndex(([a, b]) => p >= a && p < b)
+  const cte = new Set([...s.matchAll(/\b([A-Z_]\w*)\s+AS\s*\(\s*(?:SELECT|WITH)\b/g)].map((m) => m[1]))
+  const reg = (name, al, p) => {
+    const i = at(p), t = tableName(name); if (i < 0) return
+    if (NOT_TABLE.has(t) || /^[#$?]/.test(name)) return // UPDATE SET 의 SET 같은 것
+    const real = !cte.has(t)
+    maps[i].set(t, real ? t : null); if (al && !SQL_KW.has(al)) maps[i].set(al, real ? t : null)
+    if (real) order[i].push([p, t])
+  }
+  for (const m of s.matchAll(TABLE_REF)) reg(m[1], m[2], m.index)
+  for (const it of fromItems(s)) reg(it.name, it.alias, it.offset)
+  for (const [, e] of sel) { const m = s.slice(e + 1).match(/^\s*(?:AS\s+)?([A-Z_]\w*)/); const i = at(e + 1); if (m && i >= 0 && !SQL_KW.has(m[1])) maps[i].set(m[1], null) } // (SELECT ...) X 의 X
+  const resolve = (name, p) => { for (let i = 0; i < ranges.length; i++) if (p >= ranges[i][0] && p < ranges[i][1] && maps[i].has(name)) return maps[i].get(name); return null }
+  const only = (p) => { const i = at(p); if (i < 0) return null; const ts = new Set(order[i].map(([, t]) => t)); return ts.size === 1 ? [...ts][0] : null }
+  const out = [], seen = new Set()
+  const add = (x, y) => { const pair = [x, y].sort(), k = pair.join('='); if (x !== y && !seen.has(k)) { seen.add(k); out.push(pair) } }
+  const sets = [] // SET A.X = B.Y 는 값을 넣는 것이지 조인이 아니다 (괄호 안의 조회에 있는 조건은 조인이다)
+  for (const m of s.matchAll(/\bSET\s/g)) { let e = s.length; for (const k of s.slice(m.index).matchAll(/\b(?:WHERE|WHEN|FROM)\b/g)) if (depth[m.index + k.index] === depth[m.index]) { e = m.index + k.index; break } sets.push([m.index, e]) }
+  for (const m of s.matchAll(/\b([A-Z_]\w*)\.([A-Z_]\w*)\s*(?:\(\+\))?\s*=\s*([A-Z_]\w*)\.([A-Z_]\w*)/g)) {
+    if (sets.some(([a, b]) => m.index > a && m.index < b && depth[m.index] === depth[a])) continue
+    const a = resolve(m[1], m.index), b = resolve(m[3], m.index)
+    if (a && b && m[1] !== m[3]) add(`${a}.${m[2]}`, `${b}.${m[4]}`) // 같은 테이블을 두 이름으로 조인한 것(상위·하위)도 관계다
+  }
+  for (const m of s.matchAll(/\bJOIN\s+([A-Z_][\w.$]*)(?:\s+(?:AS\s+)?[A-Z_]\w*)?\s+USING\s*\(([^()]*)\)/g)) { // JOIN B USING (COL)
+    const i = at(m.index), b = resolve(tableName(m[1]), m.index), prev = i < 0 ? null : order[i].filter(([p]) => p < m.index).pop()
+    if (b && prev) for (const c of m[2].split(',').map((x) => x.trim()).filter((x) => /^[A-Z_]\w*$/.test(x))) add(`${prev[1]}.${c}`, `${b}.${c}`)
+  }
+  for (const m of s.matchAll(/(?<![.\w])((?:[A-Z_]\w*\.)?[A-Z_]\w*)\s+(?:NOT\s+)?IN\s*\(\s*SELECT\s+(?:DISTINCT\s+)?((?:[A-Z_]\w*\.)?[A-Z_]\w*)\s+FROM\s+([A-Z_][\w.$]*)/g)) { // X IN (SELECT Y FROM T)
+    const L = m[1].split('.'), R = m[2].split('.'), inner = m.index + m[0].length - 1
+    if (SQL_KW.has(L[L.length - 1]) || SQL_KW.has(R[R.length - 1])) continue
+    const a = L.length === 2 ? resolve(L[0], m.index) : only(m.index), b = resolve(tableName(m[3]), inner)
+    if (!a || !b || (R.length === 2 && resolve(R[0], inner) !== b)) continue
+    add(`${a}.${L[L.length - 1]}`, `${b}.${R[R.length - 1]}`)
+  }
+  return out
+}
 function sqlInfo(raw) {
   const dynamic = /<(if|choose|when|otherwise|foreach)\b|\$\{/.test(raw)
-  const s = raw.replace(/<!--[\s\S]*?-->/g, ' ').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
+  const s = uncdata(raw).replace(/<!--[\s\S]*?-->/g, ' ').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/<set\b[^>]*>/gi, ' SET ').replace(/<where\b[^>]*>/gi, ' WHERE ').replace(/<trim\b[^>]*\bprefix\s*=\s*"([^"]*)"[^>]*>/gi, ' $1 ')
     .replace(/<[^>]+>/g, ' ').replace(/[#$]\{[^}]*\}/g, ' ? ').replace(/'(?:[^']|'')*'/g, " '' ").replace(/\s+/g, ' ').trim().toUpperCase()
   const first = s.match(/\b(SELECT|INSERT|UPDATE|DELETE|MERGE)\b/)
   const op = first ? first[1].toLowerCase() : 'select'
   const alias = new Map(), tables = new Set()
-  const reg = (name, al) => { const t = tableName(name); if (NOT_TABLE.has(t) || /^[#$?]/.test(name)) return; tables.add(t); alias.set(t, t); if (al && !SQL_KW.has(al)) alias.set(al, t) }
-  for (const m of s.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+([A-Z_][\w.$]*)(?:\s+(?:AS\s+)?([A-Z_]\w*))?/g)) reg(m[1], m[2])
+  const cteNames = new Set([...s.matchAll(/\b([A-Z_]\w*)\s+AS\s*\(\s*(?:SELECT|WITH)\b/g)].map((m) => m[1]))
+  const reg = (name, al) => { const t = tableName(name); if (NOT_TABLE.has(t) || cteNames.has(t) || /^[#$?]/.test(name)) return; tables.add(t); alias.set(t, t); if (al && !SQL_KW.has(al)) alias.set(al, t) }
+  for (const m of s.matchAll(TABLE_REF)) reg(m[1], m[2])
   for (const it of fromItems(s)) reg(it.name, it.alias)
   const cols = {}
   const put = (t, kind, c) => { if (!t || !c || SQL_KW.has(c) || /^\d/.test(c)) return; const o = (cols[t] ??= { w: [], r: [] }); if (!o[kind].includes(c) && o[kind].length < 80) o[kind].push(c) }
   const only = tables.size === 1 ? [...tables][0] : null
   // 변경하는 컬럼
   const target = (s.match(/\b(?:INSERT\s+INTO|MERGE\s+INTO|UPDATE)\s+([A-Z_][\w.$]*)/) || [])[1]
-  const tt = target ? tableName(target) : null
+  let tt = target ? tableName(target) : null
+  if (tt && alias.get(tt) && alias.get(tt) !== tt) { tables.delete(tt); tt = alias.get(tt) } // UPDATE 별칭 SET ... FROM 테이블 별칭
   for (const m of s.matchAll(/\bINSERT\s*(?:INTO\s+[A-Z_][\w.$]*\s*)?\(([^()]*)\)\s*(?:VALUES|SELECT)/g)) for (const c of m[1].split(',')) put(tt, 'w', c.trim().split('.').pop())
   for (const m of s.matchAll(/\bSET\s+(.*?)(?=\bWHERE\b|\bWHEN\b|$)/g)) {
     let depth = 0, cur = ''
@@ -178,13 +244,7 @@ function sqlInfo(raw) {
     if (alias.has(m[1]) || /(?:\bAS|\))\s+$/.test(s.slice(Math.max(0, m.index - 4), m.index))) continue // 별칭 이름은 컬럼이 아니다
     put(only, 'r', m[1])
   }
-  const joins = [], seen = new Set()
-  for (const m of s.matchAll(/\b([A-Z_]\w*)\.([A-Z_]\w*)\s*(?:\(\+\))?\s*=\s*([A-Z_]\w*)\.([A-Z_]\w*)/g)) {
-    const a = alias.get(m[1]), b = alias.get(m[3])
-    if (!a || !b || a === b) continue
-    const pair = [`${a}.${m[2]}`, `${b}.${m[4]}`].sort(), k = pair.join('=')
-    if (!seen.has(k)) { seen.add(k); joins.push(pair) }
-  }
+  const joins = joinsOf(s)
   for (const t of Object.keys(cols)) { cols[t].r = cols[t].r.filter((c) => !cols[t].w.includes(c)); if (!cols[t].w.length) delete cols[t].w; if (!cols[t].r.length) delete cols[t].r }
   return { op, ...(dynamic ? { dynamic: true } : {}), ...(Object.keys(cols).length ? { cols } : {}), ...(joins.length ? { joins } : {}) }
 }
@@ -767,6 +827,10 @@ const authTables = [...nodes.values()].filter((n) => n.type === 'table' && /(MEN
 fs.mkdirSync(path.join(root, 'data'), { recursive: true })
 fs.writeFileSync(path.join(root, 'data/skeleton-nodes.json'), JSON.stringify(N, null, 2) + '\n')
 fs.writeFileSync(path.join(root, 'data/skeleton-edges.json'), JSON.stringify(E, null, 2) + '\n')
+// 테이블 사이의 관계: 조인 조건에서 찾은 것 + DB에 선언된 것 (data/raw/fk.csv). 엑셀로 열어 볼 수 있게 CSV 로도 남긴다.
+const rawDb = loadRaw(root)
+const relations = buildRelations(N.filter((n) => n.type === 'sql'), rawDb)
+fs.writeFileSync(path.join(root, 'data/skeleton-relations.csv'), relationsCsv(relations, (id) => N.find((n) => n.id === id)?.name ?? id))
 
 const out2 = new Map(); for (const e of E) (out2.get(e.from) ?? out2.set(e.from, []).get(e.from)).push(e)
 const byId = new Map(N.map((n) => [n.id, n]))
@@ -790,6 +854,7 @@ const today = localDate()
 const secs = ((Date.now() - t0) / 1000).toFixed(1)
 // ---------- 경고: 이대로는 다음 단계가 막히는 것 ----------
 const warns = []
+for (const n of rawDb.notes) warns.push(n)
 if (!myMenus.length) warns.push(`**담당 메뉴를 하나도 찾지 못했다.** 위키는 메뉴 단위로 정리하므로 이 상태로는 진행하기 어렵다. 전체 라우트는 ${routes.length}개 찾았다. 의심할 것: (1) 담당 범위에 프론트 모듈 폴더가 빠졌다 (2) 라우트의 component 를 이 도구가 모르는 방식으로 쓴다 (3) 메뉴와 화면의 연결이 DB에만 있다. 아래 "화면 파일을 찾지 못한 라우트"와 "메뉴에서 닿지 않는 담당 화면"을 본다.`)
 else if (sc.length && unroutedScreens.length / sc.length > 0.5) warns.push(`담당 화면의 절반 이상(${unroutedScreens.length}/${sc.length})이 메뉴에서 닿지 않는다. 라우트 인식이 일부만 된 것일 수 있다.`)
 if (sc.length >= 3 && scWithApi === 0) warns.push(`**담당 화면에서 API 호출을 하나도 찾지 못했다.** 아래 "주소를 풀지 못한 호출"의 형태를 확인한다. 이 상태로는 화면에서 백엔드로 이어지지 않아, 메뉴를 정리할 때 파일을 일일이 지정해야 한다.`)
@@ -828,6 +893,18 @@ ${warns.length ? warns.map((w) => `- ${w}`).join('\n') : '없음'}
 | 담당 | ${myMenus.length} | ${sc.length} | ${comp.length} | ${ap.length} | ${own('service').length} | ${sq.length} | ${own('table').length} | |
 | 담당 밖 (닿거나 부르는 것) | ${total('menu') - myMenus.length} | ${total('screen') - sc.length} | ${total('component') - comp.length} | ${total('api') - ap.length} | ${total('service') - own('service').length} | ${total('sql') - sq.length} | ${total('table') - own('table').length} | |
 | 합계 | ${total('menu')} | ${total('screen')} | ${total('component')} | ${total('api')} | ${total('service')} | ${total('sql')} | ${total('table')} | ${E.length} |
+
+## 테이블 관계 — 조인 조건에서 찾은 것과 DB에 선언된 것
+
+DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는다. 목록은 \`data/skeleton-relations.csv\` 에 있고(엑셀로 열린다), 그림의 "데이터 구조"에서 본다. 다시 추출하면 새로 만든다.
+
+| 항목 | 값 |
+|---|---|
+| 관계 후보 | ${relations.length} |
+| 조인에서만 찾은 것 | ${relations.filter((r) => r.basis === 'join').length} |
+| DB에 선언된 것 (data/raw/fk.csv) | ${relations.filter((r) => r.basis !== 'join').length} |
+| 방향을 정하지 못한 것 | ${relations.filter((r) => r.dir === 'unknown').length} — 기본 키 정보(data/raw/columns.csv)가 있으면 줄어든다 |
+| DB에서 뽑아 넣은 목록 | 컬럼 ${Object.keys(rawDb.columns).length}개 테이블, 테이블 설명 ${Object.keys(rawDb.tables).length}개, FK ${rawDb.fks.length}개 — 뽑는 쿼리는 \`sql/\` 폴더에 있다 |
 
 ## 연결률 — 도구가 이 프로젝트를 얼마나 따라갔는지
 
@@ -877,4 +954,5 @@ console.log(`담당: 메뉴 ${myMenus.length}, 화면 ${sc.length}, 컴포넌트
 console.log(`연결률: 화면→API ${pct(scWithApi, sc.length)}, API→SQL ${pct(apToSql, ap.length)}, SQL→테이블 ${pct(sqWithTable, sq.length)}, 메뉴→화면 ${pct(sc.length - unroutedScreens.length, sc.length)}`)
 console.log(`직접 확인: 주소 못 푼 호출 ${mineOnly(notes.unresolvedUrl).length}, 컨트롤러 못 찾음 ${mineOnly(notes.unmatched).length}, 매퍼 SQL 못 찾음 ${mineOnly(notes.unresolvedJava).length}, 동적 SQL ${mineOnly(notes.dynamicSql).length}`)
 if (warns.length) console.log(`\n경고 ${warns.length}건:\n` + warns.map((w) => '- ' + w.replace(/\*\*/g, '')).join('\n') + '\n')
-console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-report.md')
+console.log(`테이블 관계 ${relations.length}개 (조인에서 ${relations.filter((r) => r.basis !== 'db').length}, DB 선언 ${relations.filter((r) => r.basis !== 'join').length})`)
+console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-relations.csv, data/skeleton-report.md')

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.5</title>
+<title>업무 아틀라스 v0.6</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -140,6 +140,7 @@
   .erd text { fill: var(--ink); font: 12px ui-monospace, Consolas, "D2Coding", monospace; } .erd text.ty { fill: var(--sub); font-size: 10.5px; }
   .erd text.w { fill: var(--write); } .erd path.jl { fill: none; stroke: var(--read); stroke-width: 1.6; }
   .erd rect.jc { fill: var(--read); opacity: 0.13; }
+  .erd path.jl.db { stroke-width: 2.8; } h2 small.tc { font-weight: 400; color: var(--sub); font-size: 0.7em; margin-left: 8px; }
   .miller { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; padding-bottom: 20px; }
   .mcol { flex: none; width: 270px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; max-height: calc(100vh - 250px); overflow-y: auto; padding: 0 4px 6px; }
   .mh { position: sticky; top: 0; background: var(--panel); font-weight: 600; font-size: 12px; padding: 8px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; z-index: 1; }
@@ -156,7 +157,7 @@
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.5</small></h1>
+  <h1>업무 아틀라스<small>v0.6</small></h1>
   <div class="modes" id="modes"></div>
   <span class="meta" id="meta"></span>
   <div class="legend">
@@ -630,29 +631,36 @@ function impactView(tid) {
   // 같은 API 안에서 함께 변경되는 테이블
   const together = new Map()
   for (const r of sqls.map(row).filter((r) => writes.has(r.s.id))) for (const a of r.apis) for (const x of fullDesc(a.id)) if (isType(x, 'sql')) for (const e of tablesOfSql(x)) if (e.type === 'writes' && e.to !== tid) (together.get(e.to) ?? together.set(e.to, new Set()).get(e.to)).add(a.id)
-  let h = `<h2>${esc(t.name)} — 영향도${outTag(t)}</h2><p class="lead">이 테이블을 쓰는 SQL, API, 메뉴다. 컬럼을 누르면 그 컬럼을 쓰는 곳만 남는다. 컬럼이나 테이블을 바꿀 때 확인할 범위다.</p>`
+  let h = `<h2>${esc(t.name)} — 영향도${outTag(t)}${tComment(t)}</h2><p class="lead">이 테이블을 쓰는 SQL, API, 메뉴다. 컬럼을 누르면 그 컬럼을 쓰는 곳만 남는다. 컬럼이나 테이블을 바꿀 때 확인할 범위다.</p>`
   h += `<div class="stat"><div><b>${writes.size}</b><span>변경하는 SQL</span></div><div><b>${sqls.length - writes.size}</b><span>조회하는 SQL</span></div><div><b>${menus.size}</b><span>닿는 메뉴</span></div>${hasOut ? `<div><b>${outSql}</b><span>담당 밖 SQL</span></div>` : ''}</div>`
-  h += `<h3>컬럼 (${cols.size})${hasMeta ? '' : ' — SQL에 나온 것만. 전체 컬럼과 타입은 data/raw/columns.csv 를 넣으면 나온다'}</h3>` + (cols.size ? `<table class="t"><tr><th>컬럼</th>${hasMeta ? '<th>타입</th><th>설명</th>' : ''}<th>값을 쓰는 SQL</th><th>조회·조건에 쓰는 SQL</th></tr>${[...cols.values()].map((c) => `<tr class="pick${colPick === c.name ? ' on' : ''}" data-col="${esc(c.name)}"><td><span class="chip${c.w.length ? ' w' : ''}">${esc(c.name)}</span>${c.pk ? ' <span class="tag">PK</span>' : ''}</td>${hasMeta ? `<td>${esc(c.type || '')}</td><td>${esc(c.comment || '')}</td>` : ''}<td>${c.w.length || ''}</td><td>${c.r.length || ''}</td></tr>`).join('')}</table>` : '<p class="empty">컬럼을 뽑지 못했다.</p>')
+  h += `<h3>컬럼 (${cols.size})${hasMeta ? '' : ' — SQL에 나온 것만. 전체 컬럼과 타입은 sql/ 폴더의 쿼리로 뽑아 data/raw/columns.csv 로 넣으면 나온다'}</h3>` + (cols.size ? `<table class="t"><tr><th>컬럼</th>${hasMeta ? '<th>타입</th><th>설명</th>' : ''}<th>값을 쓰는 SQL</th><th>조회·조건에 쓰는 SQL</th></tr>${[...cols.values()].map((c) => `<tr class="pick${colPick === c.name ? ' on' : ''}" data-col="${esc(c.name)}"><td><span class="chip${c.w.length ? ' w' : ''}">${esc(c.name)}</span>${c.pk ? ' <span class="tag">PK</span>' : ''}</td>${hasMeta ? `<td>${esc(c.type || '')}</td><td>${esc(c.comment || '')}</td>` : ''}<td>${c.w.length || ''}</td><td>${c.r.length || ''}</td></tr>`).join('')}</table>` : '<p class="empty">컬럼을 뽑지 못했다.</p>')
   h += `<h3>쓰는 곳 (${rows.length}${colPick ? ` / ${all} — 컬럼 ${esc(colPick)}` : ''})</h3><table class="t"><tr><th>종류</th><th>SQL</th><th>컬럼</th><th>API</th><th>메뉴</th></tr>${rows.slice(0, 2000).map((r) => `<tr><td>${opBadge(r.s)}${r.s.dynamic ? ' <span class="tag">조건부</span>' : ''}</td><td>${go(r.s, 's', 'graph')}</td><td>${(r.c.w || []).map((k) => `<span class="chip w${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}${(r.c.r || []).map((k) => `<span class="chip r${k === colPick ? ' hit' : ''}">${esc(k)}</span>`).join('')}</td><td>${r.apis.map((a) => esc(label(a)) + outTag(a)).join('<br>') || '<span class="empty">없음</span>'}</td><td>${r.menus.map((m) => go(m, 'm', 'flow')).join('<br>') || '<span class="empty">어느 메뉴에서도 닿지 않는다</span>'}</td></tr>`).join('')}</table>${rows.length > 2000 ? `<p class="empty">외 ${rows.length - 2000}개. 컬럼을 눌러 좁힌다.</p>` : ''}`
   if (together.size) h += `<h3>같은 API 안에서 함께 변경되는 테이블 (${together.size})</h3><table class="t"><tr><th>테이블</th><th>API</th></tr>${[...together].map(([x, as]) => `<tr><td>${go(byId.get(x), '', 'impact')}</td><td>${[...as].map((a) => esc(label(byId.get(a)))).join('<br>')}</td></tr>`).join('')}</table>`
   return h
 }
 
 // ---------- 데이터 구조: 조인 조건에서 찾은 테이블 사이의 관계 ----------
-const JOINS = new Map() // "T1.C1=T2.C2" -> { a: [table, col], b: [table, col], sqls: [] }
-for (const n of D.nodes) if (n.type === 'sql') for (const j of n.joins || []) {
-  const k = j.join('='), o = JOINS.get(k) ?? JOINS.set(k, { a: j[0].split('.'), b: j[1].split('.'), sqls: [] }).get(k)
+// 관계 목록은 그림을 만들 때 계산해 넣는다 (조인에서 찾은 것 + DB에 선언된 것). 없으면 SQL의 조인만으로 만든다.
+const JOINS = new Map() // "T1.C1=T2.C2" -> { a: [table, col], b: [table, col], sqls: [], dir, basis, name }   (dir 이 fk 면 a 가 b 를 참조한다)
+if (D.relations) for (const r of D.relations) JOINS.set(r.from.join('.') + '=' + r.to.join('.'), { a: r.from, b: r.to, sqls: r.sqls || [], dir: r.dir, basis: r.basis, name: r.name })
+else for (const n of D.nodes) if (n.type === 'sql') for (const j of n.joins || []) {
+  const k = j.join('='), o = JOINS.get(k) ?? JOINS.set(k, { a: j[0].split('.'), b: j[1].split('.'), sqls: [], dir: 'unknown', basis: 'join' }).get(k)
   o.sqls.push(n.id)
 }
+const tComment = (t) => ((D.tables || {})[t.name] ? ` <small class="tc">${esc((D.tables || {})[t.name])}</small>` : '')
+const DIR = { out: '참조함 →', in: '← 참조됨', one: '1:1', unknown: '방향 모름' }
+const BASIS = { db: 'DB 선언', join: '조인에서 찾음', 'db+join': 'DB 선언 + 조인' }
 function erdView(tid) {
   if (!tid) return need('테이블')
   const { t, cols } = tableInfo(tid)
-  const rel = [...JOINS.values()].filter((j) => j.a[0] === t.name || j.b[0] === t.name).map((j) => (j.a[0] === t.name ? { my: j.a[1], ot: j.b[0], oc: j.b[1], sqls: j.sqls } : { my: j.b[1], ot: j.a[0], oc: j.a[1], sqls: j.sqls }))
+  const way = (j, mine) => (j.dir === 'fk' ? (mine === 'a' ? 'out' : 'in') : j.dir === '1:1' ? 'one' : 'unknown')
+  const rel = [...JOINS.values()].filter((j) => j.a[0] === t.name || j.b[0] === t.name).map((j) => (j.a[0] === t.name ? { my: j.a[1], ot: j.b[0], oc: j.b[1], sqls: j.sqls, way: way(j, 'a'), basis: j.basis, name: j.name } : { my: j.b[1], ot: j.a[0], oc: j.a[1], sqls: j.sqls, way: way(j, 'b'), basis: j.basis, name: j.name }))
+  for (const r of rel) if (!cols.has(r.my)) cols.set(r.my, { name: r.my, w: [], r: [] }) // DB에만 선언되고 SQL에는 나오지 않는 컬럼
   const ERD_MAX = 24
   const weight = (o) => rel.filter((r) => r.ot === o).reduce((s, r) => s + r.sqls.length, 0)
   const allOthers = [...new Set(rel.map((r) => r.ot))].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b))
   const others = allOthers.slice(0, ERD_MAX)
-  let h = `<h2>${esc(t.name)} — 데이터 구조${outTag(t)}</h2><p class="lead">SQL의 조인 조건에서 찾은 관계다. DB에 선언된 관계(FK)가 아니라 실제로 함께 쓰이는 방식이다. 옆 테이블을 누르면 그 테이블 기준으로 다시 그린다.</p>`
+  let h = `<h2>${esc(t.name)} — 데이터 구조${outTag(t)}${tComment(t)}</h2><p class="lead">SQL의 조인 조건에서 찾은 관계와 DB에 선언된 관계(FK)를 합친 것이다. DB에 FK가 없어도 SQL이 실제로 잇는 방식이 나온다. 다시 추출하면 새로 계산한다. 옆 테이블을 누르면 그 테이블 기준으로 다시 그린다.</p>`
   const RH = 20, HD = 26, BW = 210, GAP = 100
   const myCols = [...cols.values()].slice(0, 40)
   const side = (i) => (others.length > 1 && i % 2 ? 'L' : 'R')
@@ -675,12 +683,12 @@ function erdView(tid) {
     for (const r of rel.filter((r) => r.ot === b.name)) {
       const i = myCols.findIndex((c) => c.name === r.my), k = b.list.indexOf(r.oc); if (i < 0 || k < 0) continue
       const y1 = rowY(my, i) - 4, y2 = rowY(b.y, k) - 4, x1 = b.side === 'R' ? cx + BW : cx, x2 = b.side === 'R' ? b.x : b.x + BW, mid = (x2 - x1) / 2
-      svgh += `<path class="jl" d="M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}"><title>${esc(t.name)}.${esc(r.my)} = ${esc(b.name)}.${esc(r.oc)} · SQL ${r.sqls.length}개</title></path>`
+      svgh += `<path class="jl${r.basis !== 'join' ? ' db' : ''}" d="M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}"><title>${esc(t.name)}.${esc(r.my)} = ${esc(b.name)}.${esc(r.oc)} · ${DIR[r.way]} · ${BASIS[r.basis] || ''} · SQL ${r.sqls.length}개</title></path>`
     }
   }
   h += `<div class="erd"><svg width="${W2}" height="${H2}" viewBox="0 0 ${W2} ${H2}" role="img" aria-label="테이블 관계">${svgh}</svg></div>`
-  h += `<p class="lead" style="margin-top:8px">빨간 글자는 값을 쓰는 SQL이 있는 컬럼, 파란 줄은 조인에 쓰이는 컬럼${allOthers.length > ERD_MAX ? `, 관계 있는 테이블 ${allOthers.length}개 중 자주 조인되는 ${ERD_MAX}개만 그렸다(나머지는 아래 표)` : ''}${cols.size > 40 ? `, 컬럼 ${cols.size}개 중 40개만 그렸다` : ''}.</p>`
-  h += rel.length ? `<h3>관계 (${rel.length})</h3><table class="t"><tr><th>이 테이블</th><th>상대 테이블</th><th>근거 SQL</th></tr>${rel.map((r) => `<tr><td><span class="chip">${esc(r.my)}</span></td><td>${byId.get('table:' + r.ot) ? go(byId.get('table:' + r.ot), '', 'erd') : esc(r.ot)} <span class="chip">${esc(r.oc)}</span></td><td>${r.sqls.slice(0, 6).map((s) => esc(label(byId.get(s)))).join('<br>')}${r.sqls.length > 6 ? `<br>외 ${r.sqls.length - 6}개` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">이 테이블을 다른 테이블과 조인하는 SQL을 찾지 못했다.</p>'
+  h += `<p class="lead" style="margin-top:8px">빨간 글자는 값을 쓰는 SQL이 있는 컬럼, 파란 줄은 관계가 있는 컬럼(굵은 줄은 DB에 선언된 것)${allOthers.length > ERD_MAX ? `, 관계 있는 테이블 ${allOthers.length}개 중 자주 조인되는 ${ERD_MAX}개만 그렸다(나머지는 아래 표)` : ''}${cols.size > 40 ? `, 컬럼 ${cols.size}개 중 40개만 그렸다` : ''}.</p>`
+  h += rel.length ? `<h3>관계 (${rel.length})</h3><table class="t"><tr><th>이 테이블</th><th>방향</th><th>상대 테이블</th><th>근거</th><th>근거 SQL</th></tr>${rel.map((r) => `<tr><td><span class="chip">${esc(r.my)}</span></td><td>${DIR[r.way]}</td><td>${byId.get('table:' + r.ot) ? go(byId.get('table:' + r.ot), '', 'erd') : esc(r.ot)} <span class="chip">${esc(r.oc)}</span></td><td>${BASIS[r.basis] || ''}${r.name ? `<br><span class="empty">${esc(r.name)}</span>` : ''}</td><td>${r.sqls.slice(0, 6).map((s) => esc(label(byId.get(s)))).join('<br>')}${r.sqls.length > 6 ? `<br>외 ${r.sqls.length - 6}개` : ''}</td></tr>`).join('')}</table><p class="lead" style="margin-top:8px">방향은 DB 선언(data/raw/fk.csv)이나 기본 키 정보(data/raw/columns.csv)가 있을 때만 정한다. 전체 목록은 data/skeleton-relations.csv 에 있다.</p>` : '<p class="empty">이 테이블과 다른 테이블 사이의 관계를 찾지 못했다.</p>'
   return h
 }
 

@@ -1,0 +1,87 @@
+<mapper namespace="com.x.biz.RelMapper">
+  <!-- 테이블 사이의 관계를 조인 조건에서 찾는 시험. DB에 FK가 없어도 나와야 한다 -->
+  <select id="ansi">
+    SELECT o.ID, c.NM FROM TB_ORD o
+    INNER JOIN TB_CUST c ON o.CUST_ID = c.ID
+    LEFT JOIN TB_ORD_ITEM i ON i.ORD_ID = o.ID AND i.DEL_YN = 'N'
+    WHERE o.ST = 'A' AND o.ID = #{id} AND o.AMT = o.TAX
+  </select>
+  <select id="oracleOuter">
+    SELECT A.ID FROM TB_ORD A, TB_DEPT D WHERE A.DEPT_CD = D.DEPT_CD(+) AND A.ID = #{id}
+  </select>
+  <select id="usingCol">
+    SELECT o.ID FROM TB_ORD o JOIN TB_FILE f USING (FILE_GRP_ID)
+  </select>
+  <select id="inSub">
+    SELECT c.ID FROM TB_CUST c WHERE c.GRADE_CD IN (SELECT g.CD FROM TB_GRADE g WHERE g.USE_YN = 'Y')
+  </select>
+  <delete id="inSubPlain">
+    DELETE FROM TB_MEMO WHERE CUST_ID NOT IN (SELECT ID FROM TB_VIP)
+  </delete>
+  <select id="wrapped">
+    SELECT o.ID FROM TB_ORD o
+    JOIN TB_USER u ON TRIM(o.REG_ID) = u.USER_ID
+    JOIN TB_CODE k ON o.ST = TO_CHAR(k.CD) AND NVL(o.KIND, 'X') = k.GRP
+  </select>
+  <select id="selfJoin">
+    SELECT d.DEPT_CD FROM TB_DEPT d LEFT JOIN TB_DEPT p ON d.UP_DEPT_CD = p.DEPT_CD
+  </select>
+  <select id="existsSub">
+    SELECT o.ID FROM TB_ORD o WHERE EXISTS (SELECT 1 FROM TB_SHIP s WHERE s.ORD_ID = o.ID)
+  </select>
+  <select id="backtick">
+    SELECT o.`ID` FROM `TB_ORD` o JOIN `TB_PAY` p ON o.`ID` = p.`ORD_ID`
+  </select>
+  <!-- 같은 별칭을 다른 테이블에 다시 쓰는 경우: 섞이면 안 된다 -->
+  <select id="unionAlias">
+    SELECT a.ID FROM TB_XA a JOIN TB_REF b ON a.ID = b.XA_ID
+    UNION ALL
+    SELECT a.ID FROM TB_XB a JOIN TB_REF b ON a.ID = b.XB_ID
+  </select>
+  <select id="nestedAlias">
+    SELECT a.ID, (SELECT a.NM FROM TB_NAME a WHERE a.ID = m.NAME_ID) AS NM
+    FROM TB_MAIN a JOIN TB_SUB m ON m.MAIN_ID = a.ID
+  </select>
+  <!-- 관계로 잡으면 안 되는 것: 안쪽 조회에 붙인 이름, WITH 로 만든 이름 -->
+  <select id="derived">
+    SELECT o.ID FROM TB_ORD o JOIN (SELECT z.ORD_ID, SUM(z.AMT) AMT FROM TB_ORD_ITEM z GROUP BY z.ORD_ID) x ON x.ORD_ID = o.ID
+  </select>
+  <select id="withCte">
+    WITH RECENT AS (SELECT r.ID, r.CUST_ID FROM TB_ORD r)
+    SELECT c.ID FROM RECENT JOIN TB_CUST c ON RECENT.CUST_ID = c.ID
+  </select>
+  <select id="dynamicJoin">
+    SELECT o.ID FROM TB_ORD o
+    <if test="withTag">JOIN TB_TAG t ON t.ORD_ID = o.ID</if>
+  </select>
+  <!-- CDATA 안에 부등호가 있는 SQL: 테이블과 관계가 빠지면 안 된다 -->
+  <select id="cdata"><![CDATA[
+    SELECT /*+ INDEX(A IX1) */ A.ID
+      FROM SCH.TB_CD_A A
+      LEFT OUTER JOIN SCH.TB_CD_B B ON (A.ID = B.A_ID AND B.SEQ = (SELECT MAX(X.SEQ) FROM TB_CD_B X WHERE X.A_ID = A.ID))
+     WHERE A.AMT >= 10 AND A.REG_DT <= SYSDATE AND A.AMT < 100
+  ]]></select>
+  <update id="mergeUsing">
+    MERGE INTO TB_MG_T T USING TB_MG_S S ON (T.ID = S.T_ID)
+    WHEN MATCHED THEN UPDATE SET T.NM = S.NM
+    WHEN NOT MATCHED THEN INSERT (ID, NM) VALUES (S.T_ID, S.NM)
+  </update>
+  <update id="mergeSub">
+    MERGE INTO TB_MG_T T USING (SELECT #{id} AS ID FROM DUAL) S ON (T.ID = S.ID)
+    WHEN MATCHED THEN UPDATE SET T.NM = #{nm}
+  </update>
+  <update id="updSub">
+    UPDATE TB_UP_A A SET A.B_NM = (SELECT B.NM FROM TB_UP_B B WHERE B.ID = A.B_ID), A.UPD_DT = SYSDATE WHERE A.ID = #{id}
+  </update>
+  <update id="updJoin">
+    UPDATE C SET C.NM = D.NM FROM TB_UP_C C INNER JOIN TB_UP_D D ON D.C_ID = C.ID WHERE C.ID = #{id}
+  </update>
+  <!-- 별칭 없이 테이블 이름을 그대로 쓰는 경우 -->
+  <select id="noAlias">
+    SELECT TB_NA_A.ID FROM TB_NA_A JOIN TB_NA_B b ON TB_NA_A.B_ID = b.ID
+  </select>
+  <update id="mergeNoAlias">
+    MERGE INTO TB_NA_T USING TB_NA_S ON (TB_NA_T.ID = TB_NA_S.T_ID)
+    WHEN MATCHED THEN UPDATE SET NM = TB_NA_S.NM
+  </update>
+</mapper>
