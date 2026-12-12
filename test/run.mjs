@@ -64,6 +64,8 @@ for (const crlf of [false, true]) {
     ok(!/\r/.test(JSON.stringify(N) + JSON.stringify(E)), '데이터에 CR 문자가 섞였다')
     ok(run(wiki, ['tools/wiki-atlas.mjs']).code === 0 && fs.existsSync(path.join(wiki, 'atlas.html')), '그림 생성 실패')
     const lint = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '점검 오류: ' + lint.out.slice(-200))
+    const ag = run(wiki, ['tools/wiki-agent.mjs', 'start', '전체']); ok(ag.code === 0, '에이전트 시작 실패: ' + ag.out.slice(0, 300))
+    const l2 = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(l2.out) && new RegExp(`menus: 전체 ${c.menus} `).test(l2.out), '에이전트가 뼈대로 만든 초안이 점검을 통과하지 못했다: ' + l2.out.slice(0, 400))
     if (c.context) {
       const c1 = run(wiki, ['tools/wiki-context.mjs', c.context]); ok(c1.code === 0 && /볼 파일 \d+개/.test(c1.out), '사본 실패: ' + c1.out.slice(0, 200))
       const n1 = listAll(path.join(wiki, 'context/src')).length
@@ -78,5 +80,7 @@ for (const crlf of [false, true]) {
 }
 function listAll(dir) { const out = []; const st = [dir]; while (st.length) { const d = st.pop(); if (!fs.existsSync(d)) continue; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) st.push(p); else { const s = fs.statSync(p); out.push([path.relative(dir, p), s.size, s.mtimeMs]) } } } return out.sort() }
 fs.rmSync(tmp, { recursive: true, force: true })
+// 에이전트 시험도 함께 돌린다
+{ console.log('[에이전트] test/agent.mjs'); const a = run(repo, ['test/agent.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)
 process.exit(fail ? 1 : 0)

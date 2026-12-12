@@ -1,4 +1,4 @@
-// wiki-extract v0.12 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.13 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json 과 data/skeleton-report.md 에만 쓴다.
@@ -513,9 +513,11 @@ function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -
   if (member) { const mm = e.members.get(member); if (!mm) return { calls: [], indirect: false }; from = mm.from; to = mm.to }
   let calls = findCalls(mod.text, from, to, mod.consts, f)
   let indirect = e.indirect, precise = false
-  if (only?.size) { // 컴포저블이 돌려주는 함수 중 화면이 꺼내 쓰는 것의 호출만 남긴다
+  { // 호출이 들어 있는 안쪽 함수의 이름을 붙여 둔다 (화면의 어느 함수 호출이 어느 API인지 알 수 있게)
     const decls = [...mod.text.slice(from, to).matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]+?)?=>|\b(?:async\s+)?function\s+(\w+)\s*\(|^[ \t]+(?:async\s+)?(\w+)\s*\([^)]*\)\s*(?::[^{\n]+)?\{/gm)].filter((m) => !['if', 'for', 'while', 'switch', 'catch', 'function'].includes(m[3])).map((m) => ({ name: m[1] ?? m[2] ?? m[3], pos: from + m.index })).filter((x) => x.pos > from)
-    const ranges = decls.map((x, i) => ({ ...x, end: i + 1 < decls.length ? decls[i + 1].pos : to })).filter((x) => only.has(x.name))
+    const all = decls.map((x, i) => ({ ...x, end: i + 1 < decls.length ? decls[i + 1].pos : to }))
+    calls = calls.map((c) => { const r = all.find((r) => c.pos >= r.pos && c.pos < r.end); return r ? { ...c, fn: r.name } : c })
+    const ranges = only?.size ? all.filter((x) => only.has(x.name)) : [] // 컴포저블이 돌려주는 함수 중 화면이 꺼내 쓰는 것의 호출만 남긴다
     if (ranges.length) { calls = calls.filter((c) => ranges.some((r) => c.pos >= r.pos && c.pos < r.end)); precise = true }
   }
   for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via] }))); indirect ||= r.indirect }
@@ -574,7 +576,7 @@ function scanScreen(file, source) {
     const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<[^>()]*>)?\\(`))
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
-    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
+    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), ...(c.fn ? { fn: c.fn } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
   }
   const child = (target, tagName, fallbackIdx) => {
     if (hasScope && !inScope(target)) { skippedCommon.add(target); return } // 담당 밖 공통 컴포넌트는 건너뛴다
