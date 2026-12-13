@@ -31,6 +31,7 @@ const mtime = {} // 출처 파일의 수정일 (YYYY-MM-DD, 이 컴퓨터의 날
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const stale = new Map() // 페이지 -> 작성 뒤에 바뀐 출처 파일들
 function checkSource(where, src) {
+  if (String(src) === '사람이 이음') return // 그림에서 사람이 이은 연결 (data/links.json). 소스의 줄이 없다
   if (String(src).startsWith('data/raw/')) {
     if (!exists(String(src))) err(where, `원본 데이터 파일이 없다 → ${src}`)
     return

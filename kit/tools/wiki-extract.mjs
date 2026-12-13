@@ -1,4 +1,4 @@
-// wiki-extract v0.17 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.18 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -9,7 +9,7 @@
 //       결과에는 담당 항목과, 담당 항목이 닿거나 담당 항목을 부르는 항목만 담는다.
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadRaw, buildRelations, relationsCsv } from './raw.mjs'
+import { loadRaw, buildRelations, relationsCsv, loadLinks, applyLinks } from './raw.mjs'
 
 const root = process.cwd()
 const t0 = Date.now()
@@ -915,6 +915,9 @@ for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has
 }
 
 // ================= 범위로 거르기 =================
+// 사람이 그림에서 고친 연결을 적용한다 (끊기·잇기·확인). 담당 범위를 따지기 전에 적용해, 이은 쪽 끝도 결과에 들어가게 한다
+const links = loadLinks(root)
+const fixed = applyLinks(edges, (id) => nodes.has(id), links.edits)
 const E0 = [...edges.values()]
 const outMap = new Map(), inMap = new Map()
 for (const e of E0) { (outMap.get(e.from) ?? outMap.set(e.from, []).get(e.from)).push(e); (inMap.get(e.to) ?? inMap.set(e.to, []).get(e.to)).push(e) }
@@ -1002,6 +1005,8 @@ for (const n of rawDb.notes) warns.push(n)
 if (!myMenus.length) warns.push(`**담당 메뉴를 하나도 찾지 못했다.** 위키는 메뉴 단위로 정리하므로 이 상태로는 진행하기 어렵다. 전체 라우트는 ${routes.length}개 찾았다. 의심할 것: (1) 담당 범위에 프론트 모듈 폴더가 빠졌다 (2) 라우트의 component 를 이 도구가 모르는 방식으로 쓴다 (3) 메뉴와 화면의 연결이 DB에만 있다. 아래 "화면 파일을 찾지 못한 라우트"와 "메뉴에서 닿지 않는 담당 화면"을 본다.`)
 // 알림: 진행을 막지는 않지만 알고 있어야 하는 것
 const infos = []
+if (links.error) infos.push(links.error)
+if (fixed.stale.length) infos.push(`그림에서 고친 연결 중 ${fixed.stale.length}개를 적용하지 못했다. 소스가 바뀌어 그 연결이나 항목이 없어진 것이다. 아래 "사람이 고친 연결"에서 보고, 그림의 "고친 것"에서 취소하면 목록에서 빠진다.`)
 const myCalls = E.filter((e) => e.type === 'calls' && /^(screen|component):/.test(e.from) && !byId.get(e.from)?.outside), looseCalls = myCalls.filter((e) => e.loose)
 if (myCalls.length && looseCalls.length / myCalls.length > 0.3) infos.push(`화면→API 연결 ${myCalls.length}개 중 ${looseCalls.length}개를 호출 형태를 읽지 못해 주소 문자열로 이었다. 도구가 모르는 호출 형태가 있다. 아래 "화면→API 연결의 근거"의 목록에서 한두 곳의 형태를 보고한다. 연결 자체는 쓸 수 있다.`)
 if (noRouteMenus.length) infos.push(`라우트에 없는 담당 화면 ${noRouteMenus.length}개를 화면 하나가 항목 하나인 단위로 넣었다 (라우트에서 찾은 메뉴는 ${routeMenus.length}개). 메뉴와 화면의 연결이 DB에 있는 프로젝트라면 정상이다. 메뉴 이름을 붙이려면 \`data/raw/menus.csv\`(머리줄 \`name,component\`)에 메뉴 이름과 화면 파일 경로를 넣는다. **라우트 파일이 담당 범위에 있는데도 이렇게 나오면 도구가 라우트를 읽지 못한 것이다.** 아래 "메뉴에서 닿지 않는 담당 화면"과 라우트 파일의 형태를 보고한다.`)
@@ -1069,6 +1074,20 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 **이 수가 크면 도구가 모르는 호출 형태가 있는 것이다.** 아래 목록에서 한두 곳의 형태를 보고하면 도구가 읽게 고친다.
 
 ${looseCalls.length ? looseCalls.slice(0, 30).map((e) => `- ${byId.get(e.from)?.name ?? e.from}${e.fn ? ` · ${e.fn}()` : ''} → ${e.to.slice(4)} (\`${e.at ?? e.source}\`)`).join('\n') + (looseCalls.length > 30 ? `\n- … 외 ${looseCalls.length - 30}건` : '') : '없음'}
+
+## 사람이 고친 연결
+
+그림(atlas)의 "고치기"에서 끊고·잇고·확인한 것이다. \`data/links.json\` 에 있고 뽑을 때마다 다시 적용한다. 고치는 일은 그림에서 한다.
+
+| 항목 | 값 |
+|---|---|
+| 끊음 | ${fixed.cut} |
+| 이음 | ${fixed.add} |
+| 확인 | ${fixed.ok} |
+| 적용하지 못한 것 | ${fixed.stale.length} |
+
+${fixed.stale.length ? fixed.stale.slice(0, 30).map((x) => `- ${{ cut: '끊기', add: '잇기', ok: '확인' }[x.edit.op]}: ${x.edit.from} → ${x.edit.to} — ${x.why}`).join('\n') : ''}
+${links.error ? `- ${links.error}` : ''}
 
 ## 연결률 — 도구가 이 프로젝트를 얼마나 따라갔는지
 

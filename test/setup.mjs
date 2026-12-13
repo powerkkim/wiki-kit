@@ -29,6 +29,7 @@ const pages = (wiki) => (fs.existsSync(path.join(wiki, 'menus')) ? fs.readdirSyn
     let r = await s.api('run', { tool: 'pages' })
     ok(r.code !== 0 && /뼈대/.test(r.out), '뼈대가 없는데 페이지 만들기를 막지 않았다: ' + JSON.stringify(r).slice(0, 200))
     r = await s.api('run', { tool: 'extract' }); ok(r.code === 0 && r.result.menus.length === 2 && r.result.warnings.length === 0, '뼈대 추출: ' + String(r.out).slice(-200))
+    ok(Array.isArray(r.result.infos) && typeof r.result.links === 'number' && typeof r.result.loose === 'number', '결과에 알림·고친 수·추정 수가 없다')
     r = await s.api('run', { tool: 'pages' })
     ok(r.code === 0 && r.result.pages === 2 && pages(wiki).length === 2, `전체 메뉴 페이지가 만들어지지 않았다 (${r.result?.pages}): ` + String(r.out).slice(-300))
     r = await s.api('run', { tool: 'atlas' }); ok(r.code === 0 && fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8').includes('menus/'), '그림에 페이지가 들어가지 않았다')
@@ -42,6 +43,16 @@ const pages = (wiki) => (fs.existsSync(path.join(wiki, 'menus')) ? fs.readdirSyn
     ok(fs.readFileSync(other, 'utf8') === before && r.result.pages === 2, '다시 실행했을 때 결과가 달라졌다')
     }
     r = await s.api('run', { tool: 'nope' }); ok(r.status === 400, '정해지지 않은 도구를 거절하지 않았다')
+    // 그림에서 고친 연결을 저장한다
+    const E = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8')), e0 = E.find((e) => e.type === 'calls' && e.from.startsWith('screen:'))
+    r = await s.api('links', { edits: [{ op: 'cut', from: e0.from, to: e0.to, type: e0.type, edge: e0 }] })
+    ok(r.status === 200 && r.saved === 1 && JSON.parse(fs.readFileSync(path.join(wiki, 'data/links.json'), 'utf8')).edits.length === 1, '고친 연결을 저장하지 못했다: ' + JSON.stringify(r).slice(0, 200))
+    r = await s.api('links', { edits: [{ op: 'drop', from: 'a', to: 'b', type: 'calls' }] }); ok(r.status === 400, '정해지지 않은 동작을 거절하지 않았다')
+    r = await s.api('links', { edits: 'x' }); ok(r.status === 400, '형식이 틀린 요청을 거절하지 않았다')
+    r = await s.api('run', { tool: 'extract' }); ok(r.code === 0 && !JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8')).some((e) => e.from === e0.from && e.to === e0.to), '저장한 고침이 다음 추출에 적용되지 않았다')
+    r = await s.api('links', { edits: [{ op: 'add', from: 'screen:none.vue', to: 'api:GET /none', type: 'calls' }] }); r = await s.api('run', { tool: 'extract' })
+    ok(r.result.infos.some((x) => /적용하지 못했다/.test(x)) && r.result.warnings.length === 0 && r.result.links === 1, '적용하지 못한 고침이 알림으로 나오지 않았다: ' + JSON.stringify(r.result.infos))
+    r = await s.api('links', { edits: [] }); ok(r.status === 200 && r.saved === 0, '고친 것을 모두 취소하지 못했다')
   } finally { s.close() }
 }
 // ---------- 2. 경고가 있으면(담당 메뉴 0개) 페이지를 만들지 않는다 ----------

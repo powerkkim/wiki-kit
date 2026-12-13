@@ -81,3 +81,50 @@ export function relationsCsv(rels, nameOf) {
   const q = (v) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))
   return ['table,column,ref_table,ref_column,direction,basis,sql_count,sql_examples', ...rels.map((r) => [r.from[0], r.from[1], r.to[0], r.to[1], r.dir, r.basis, r.sqls.length, r.sqls.slice(0, 3).map(nameOf).join(' | ')].map(q).join(','))].join('\n') + '\n'
 }
+
+// ---------- 사람이 그림에서 고친 연결 (data/links.json) ----------
+// 그림에서 끊고(cut)·잇고(add)·추정을 맞다고 확인한(ok) 것. 뼈대는 뽑을 때마다 새로 만들므로, 고친 것은 따로 두고 그 위에 다시 적용한다.
+// { version: 1, savedAt, edits: [{ op, from, to, type, note?, edge? }] }   edge: 끊을 때의 연결 사본 (취소하면 되살리는 데 쓴다)
+export const LINK_OPS = ['cut', 'add', 'ok'], LINK_TYPES = ['opens', 'uses', 'calls', 'reads', 'writes']
+export function checkEdits(edits) { // 형식이 맞는 것만 돌려준다. 틀리면 이유를 던진다
+  if (!Array.isArray(edits)) throw new Error('고친 목록의 형식이 틀리다')
+  if (edits.length > 5000) throw new Error('고친 것이 너무 많다')
+  const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max
+  return edits.map((e) => {
+    if (!e || !LINK_OPS.includes(e.op)) throw new Error(`고친 동작을 알 수 없다: ${String(e?.op).slice(0, 20)}`)
+    if (!str(e.from, 600) || !str(e.to, 600) || !LINK_TYPES.includes(e.type)) throw new Error('고친 연결의 양 끝이나 종류가 틀리다')
+    const out = { op: e.op, from: e.from, to: e.to, type: e.type }
+    if (str(e.note, 300)) out.note = e.note
+    if (str(e.at, 40)) out.at = e.at
+    if (e.op === 'cut' && e.edge && typeof e.edge === 'object') { const g = {}; for (const k of ['source', 'fn', 'loose', 'indirect', 'sub', 'at']) if (['string', 'boolean'].includes(typeof e.edge[k])) g[k] = e.edge[k]; out.edge = g }
+    return out
+  })
+}
+export function loadLinks(root) { // -> { edits, savedAt, error? }
+  const f = path.join(root, 'data/links.json')
+  if (!fs.existsSync(f)) return { edits: [], savedAt: '' }
+  try { const v = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); return { edits: checkEdits(v.edits ?? []), savedAt: String(v.savedAt ?? '') } }
+  catch (e) { return { edits: [], savedAt: '', error: `data/links.json 을 읽지 못해 고친 연결을 적용하지 않았다 (${e.message}). 그림에서 다시 저장하면 새로 쓴다.` } }
+}
+export function saveLinks(root, edits) {
+  const clean = checkEdits(edits)
+  fs.mkdirSync(path.join(root, 'data'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'data/links.json'), JSON.stringify({ version: 1, savedAt: new Date().toISOString(), edits: clean }, null, 2) + '\n')
+  return clean.length
+}
+// edges: Map("from|to|type" -> 연결). 그 자리에서 고친다. hasNode(id): 그 항목이 있는가
+// -> { cut, add, ok, stale: [{ edit, why }] }
+export function applyLinks(edges, hasNode, edits) {
+  const r = { cut: 0, add: 0, ok: 0, stale: [] }
+  for (const ed of edits) {
+    const k = `${ed.from}|${ed.to}|${ed.type}`
+    if (ed.op === 'cut') { if (edges.delete(k)) r.cut++; else r.stale.push({ edit: ed, why: '끊을 연결이 이제 없다 (소스가 바뀌었거나 도구가 더는 잇지 않는다)' }) }
+    else if (ed.op === 'add') {
+      if (!hasNode(ed.from) || !hasNode(ed.to)) { r.stale.push({ edit: ed, why: `이을 항목이 없다: ${!hasNode(ed.from) ? ed.from : ed.to}` }); continue }
+      const cur = edges.get(k)
+      if (cur) { delete cur.loose; cur.manual ??= 'ok' } else edges.set(k, { from: ed.from, to: ed.to, type: ed.type, source: '사람이 이음', auto: true, manual: 'add', ...(ed.note ? { note: ed.note } : {}) })
+      r.add++
+    } else { const cur = edges.get(k); if (cur) { delete cur.loose; cur.manual = 'ok'; r.ok++ } else r.stale.push({ edit: ed, why: '확인한 연결이 이제 없다' }) }
+  }
+  return r
+}

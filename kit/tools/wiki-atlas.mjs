@@ -1,4 +1,4 @@
-// wiki-atlas v0.11 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.12 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)
@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadRaw, buildRelations } from './raw.mjs'
+import { loadRaw, buildRelations, loadLinks, applyLinks } from './raw.mjs'
 
 const root = process.cwd()
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -26,6 +26,10 @@ for (const e of load('data/skeleton-edges.json')) edges.set(key(e), { ...e, veri
 // 확인된 데이터가 후보를 덮어쓴다
 for (const n of load('data/nodes.json')) nodes.set(n.id, { ...nodes.get(n.id), ...n, verified: true })
 for (const e of load('data/edges.json')) edges.set(key(e), { ...edges.get(key(e)), ...e, verified: true })
+// 사람이 그림에서 고친 연결: 뼈대에는 이미 적용돼 있다. 확인된 데이터에서 온 연결에도 같게 적용하고, 그림이 "고친 것" 목록을 보여주도록 함께 담는다
+const links = loadLinks(root)
+if (links.error) console.error(links.error)
+applyLinks(edges, (id) => nodes.has(id), links.edits)
 for (const v of [...nodes.values(), ...edges.values()]) delete v.auto
 
 if (!nodes.size) {
@@ -44,7 +48,7 @@ const raw = loadRaw(root)
 for (const n of raw.notes) console.error(n)
 const columns = raw.columns
 const relations = buildRelations([...nodes.values()].filter((n) => n.type === 'sql'), raw)
-const data = { generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations }
+const data = { generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
 const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8')
 if (!tpl.includes('/*__DATA__*/')) { console.error('atlas-template.html 에 데이터 자리가 없다.'); process.exit(1) }
 // </script> 로 끊기지 않게 < 를 바꿔 넣는다

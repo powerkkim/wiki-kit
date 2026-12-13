@@ -147,6 +147,43 @@ fs.rmSync(tmp, { recursive: true, force: true })
   ok(calls.length > 0 && calls.every((e) => e.loose), '호출 형태 읽기를 껐으면 모든 화면→API 연결이 추정이어야 한다')
   for (const h of ['CListPage.vue>api:POST /api/biz/a/save', 'CListPage.vue>api:DELETE /api/biz/a/remove', 'DListPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove']) { const [f, to] = h.split('>'); ok(E.some((e) => e.from.endsWith('/' + f) && e.to === to), `안전망만으로 이어져야 한다: ${h}`) }
 }
+// 그림에서 끊고·잇고·확인한 것(data/links.json)이 다시 뽑아도 유지되는지
+{
+  console.log('[고친 연결] data/links.json')
+  const wiki = path.join(tmp, 'links'); const c = CASES.find((x) => x.loose)
+  ok(run(repo, ['install.mjs', wiki]).code === 0, '설치 실패')
+  fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(repo, c.fe)} |\n| BE | 백엔드 | ${path.join(repo, c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`)
+  ok(run(wiki, ['tools/wiki-extract.mjs']).code === 0, '추출 실패')
+  const read = () => JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8'))
+  const S = 'screen:modules/biz/e/views/EOrphanPage.vue', find = (E, to, type = 'calls') => E.find((e) => e.from === S && e.to === to && e.type === type)
+  const before = read()
+  ok(find(before, 'api:POST /api/biz/c/avatar')?.loose && find(before, 'api:DELETE /api/biz/a/remove')?.loose && !find(before, 'api:GET /api/biz/b/list'), '시험의 전제가 달라졌다 (고치기 전 연결)')
+  const edits = [
+    { op: 'cut', from: S, to: 'api:POST /api/biz/c/avatar', type: 'calls' },
+    { op: 'ok', from: S, to: 'api:DELETE /api/biz/a/remove', type: 'calls' },
+    { op: 'add', from: S, to: 'api:GET /api/biz/b/list', type: 'calls', note: '실행 중에 조립하는 주소' },
+    { op: 'add', from: 'sql:BizMapper.selectA', to: 'table:TB_NEW_BY_HAND', type: 'reads' },
+    { op: 'cut', from: S, to: 'api:GET /api/biz/none', type: 'calls' },
+  ]
+  fs.writeFileSync(path.join(wiki, 'data/links.json'), JSON.stringify({ version: 1, savedAt: '2026-12-13T00:00:00.000Z', edits }, null, 2))
+  for (const round of [1, 2]) { // 두 번 돌려도 같아야 한다
+    const ex = run(wiki, ['tools/wiki-extract.mjs']); ok(ex.code === 0, '고친 뒤 추출 실패: ' + ex.out.slice(-200))
+    const E = read(), rep = fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8')
+    ok(!find(E, 'api:POST /api/biz/c/avatar'), `끊은 연결이 다시 나왔다 (${round}회)`)
+    ok(find(E, 'api:DELETE /api/biz/a/remove') && !find(E, 'api:DELETE /api/biz/a/remove').loose && find(E, 'api:DELETE /api/biz/a/remove').manual === 'ok', `확인한 추정 연결의 표시가 바뀌지 않았다 (${round}회)`)
+    ok(find(E, 'api:GET /api/biz/b/list')?.manual === 'add', `이은 연결이 없다 (${round}회)`)
+    ok(E.filter((e) => e.from === S && e.to === 'api:GET /api/biz/b/list').length === 1, '이은 연결이 겹쳐 들어갔다')
+    ok(/끊음 \| 1/.test(rep) && /이음 \| 1/.test(rep) && /확인 \| 1/.test(rep) && /적용하지 못한 것 \| 2/.test(rep) && rep.includes('TB_NEW_BY_HAND') && rep.includes('/api/biz/none'), '보고서에 고친 연결과 적용하지 못한 것이 없다')
+    ok(/## 경고 \(0건\)/.test(rep), '적용하지 못한 고침은 경고(진행을 막는 것)가 아니라 알림이어야 한다')
+  }
+  ok(run(wiki, ['tools/wiki-agent.mjs', 'start', 'all']).code === 0 && run(wiki, ['tools/wiki-atlas.mjs']).code === 0, '페이지·그림 생성 실패')
+  const html = fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8'), pg = fs.readFileSync(path.join(wiki, 'menus', fs.readdirSync(path.join(wiki, 'menus')).find((f) => /orphan/i.test(f))), 'utf8')
+  ok(html.includes('"links":{') && html.includes('실행 중에 조립하는 주소'), '그림에 고친 목록이 들어가지 않았다')
+  ok(pg.includes('/api/biz/b/list') && !pg.includes('/api/biz/c/avatar'), '위키 페이지에 고친 연결이 반영되지 않았다')
+  const lint = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '고친 뒤 점검 오류: ' + lint.out.slice(-200))
+  fs.writeFileSync(path.join(wiki, 'data/links.json'), '{ 깨진 파일')
+  const bad = run(wiki, ['tools/wiki-extract.mjs']); ok(bad.code === 0 && /links\.json/.test(fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8')), '깨진 links.json 에서 멈추거나 알리지 않았다')
+}
 // 설정 화면 서버 시험도 함께 돌린다
 { console.log('[설정 화면] test/setup.mjs'); const a = run(repo, ['test/setup.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)

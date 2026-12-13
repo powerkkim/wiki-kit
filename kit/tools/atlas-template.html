@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.7</title>
+<title>업무 아틀라스 v0.8</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -35,6 +35,14 @@
   .legend i.dash { border-top-style: dashed; }
   .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
   .btn:hover { background: var(--hover); }
+  .btn.on { border-color: var(--write); color: var(--write); font-weight: 600; }
+  #ebar { display: none; flex-basis: 100%; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; }
+  #ebar.on { display: flex; } #ebar b { color: var(--write); } #ebar .st { color: var(--sub); } #ebar .st.warn { color: var(--write); font-weight: 600; }
+  .relrow { display: flex; align-items: center; gap: 4px; } .relrow .item { flex: 1; min-width: 0; }
+  .mini { flex: none; font-size: 11px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+  .mini:hover { background: var(--hover); } .mini.cut { color: var(--write); }
+  .ebox { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; margin: 8px 0; } .ebox select, .ebox input { width: 100%; margin: 3px 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; }
+  .ebox .res { max-height: 220px; overflow: auto; } .elist .relrow { border-bottom: 1px solid var(--line); padding: 4px 0; } .elist .t { flex: 1; min-width: 0; font-size: 12px; word-break: break-all; } .elist .k { flex: none; font-weight: 600; width: 34px; }
   main { display: grid; grid-template-columns: 240px 1fr 300px; min-height: 0; }
   aside { background: var(--panel); min-height: 0; display: flex; flex-direction: column; }
   #left { border-right: 1px solid var(--line); }
@@ -157,7 +165,7 @@
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.7</small></h1>
+  <h1>업무 아틀라스<small>v0.8</small></h1>
   <div class="modes" id="modes"></div>
   <span class="meta" id="meta"></span>
   <div class="legend">
@@ -167,8 +175,10 @@
     <span><i style="border-color:var(--call)"></i>실선: 확인됨</span>
     <span><i class="dash" style="border-color:var(--call)"></i>점선: 후보</span>
     <span id="outLegend"><span class="tag">밖</span> 담당 범위 밖</span>
+    <button class="btn" id="bEdit" title="틀린 연결을 끊고, 빠진 연결을 잇고, 추정 연결을 맞다고 확인한다">고치기</button>
     <button class="btn" id="bTheme" title="밝게/어둡게 전환">밝게/어둡게</button>
   </div>
+  <div id="ebar"></div>
 </header>
 <main>
   <aside id="left">
@@ -229,10 +239,13 @@ $('bTheme').onclick = () => {
 // 원본 연결(펼침)과, 컴포넌트를 화면으로 접은 연결 두 벌을 만든다
 const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v)
 const grants = new Map(), fullOut = new Map(), fullIn = new Map()
-for (const e of D.edges) {
-  if (!byId.has(e.from) || !byId.has(e.to)) continue
-  if (e.type === 'grants') { push(grants, e.to, e); continue }
-  push(fullOut, e.from, e); push(fullIn, e.to, e)
+function buildEdges() { // 고친 뒤에도 다시 부른다
+  grants.clear(); fullOut.clear(); fullIn.clear()
+  for (const e of D.edges) {
+    if (!byId.has(e.from) || !byId.has(e.to)) continue
+    if (e.type === 'grants') { push(grants, e.to, e); continue }
+    push(fullOut, e.from, e); push(fullIn, e.to, e)
+  }
 }
 const kids = (id) => (fullOut.get(id) || []).filter((e) => e.type === 'uses').map((e) => e.to)
 const ownersMemo = new Map()
@@ -243,7 +256,8 @@ function owners(id) { // 이 컴포넌트를 (거쳐서라도) 쓰는 화면들
   ownersMemo.set(id, out); return out
 }
 const foldOut = new Map(), foldIn = new Map()
-{
+function buildFold() {
+  ownersMemo.clear(); foldOut.clear(); foldIn.clear()
   const seen = new Set()
   const add = (e, from) => { const k = `${from}|${e.to}|${e.type}`; if (seen.has(k)) return; seen.add(k); const x = from === e.from ? e : { ...e, from, folded: e.from }; push(foldOut, from, x); push(foldIn, e.to, x) }
   for (const es of fullOut.values()) for (const e of es) {
@@ -251,6 +265,31 @@ const foldOut = new Map(), foldIn = new Map()
     if (isType(e.from, 'component')) { for (const s of owners(e.from)) add(e, s) } else add(e, e.from)
   }
 }
+// ---------- 고치기: 연결을 끊고·잇고·확인한다 ----------
+// 고친 것은 data/links.json 에 저장되고, 도구가 다시 뽑을 때마다 그 위에 다시 적용한다. 이 화면에서는 바로 반영해 보여준다.
+const ek = (e) => `${e.from}|${e.to}|${e.type}`
+const LKEY = 'atlas-links:' + location.pathname
+const GEN_EDITS = (D.links && D.links.edits) || [] // 이 그림을 만들 때 이미 적용된 것
+const BASE_EDGES = D.edges
+let EDITS = GEN_EDITS.slice(), editsAt = (D.links && D.links.savedAt) || '', editing = false, saveState = 'saved', dirHandle = null
+try { const l = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (l && Array.isArray(l.edits) && String(l.at) > editsAt) { EDITS = l.edits; editsAt = l.at; saveState = l.saved ? 'saved' : 'unsaved' } } catch (e) {}
+function applyEdits() {
+  const m = new Map(BASE_EDGES.map((e) => [ek(e), { ...e }])), has = new Set(EDITS.map((e) => e.op + '|' + ek(e)))
+  for (const g of GEN_EDITS) { // 만들 때 적용됐지만 그 뒤에 취소한 것을 되돌린다
+    if (has.has(g.op + '|' + ek(g))) continue
+    if (g.op === 'cut') m.set(ek(g), { ...(g.edge || {}), from: g.from, to: g.to, type: g.type, source: (g.edge && g.edge.source) || '', verified: false })
+    else if (g.op === 'add') { if (m.get(ek(g))?.manual === 'add') m.delete(ek(g)) }
+    else { const e = m.get(ek(g)); if (e && e.manual === 'ok') { delete e.manual; e.loose = true } }
+  }
+  for (const ed of EDITS) {
+    const k = ek(ed), cur = m.get(k)
+    if (ed.op === 'cut') m.delete(k)
+    else if (ed.op === 'add') { if (cur) { delete cur.loose; cur.manual = cur.manual || 'ok' } else if (byId.has(ed.from) && byId.has(ed.to)) m.set(k, { from: ed.from, to: ed.to, type: ed.type, source: '사람이 이음', manual: 'add', verified: false }) }
+    else if (cur) { delete cur.loose; cur.manual = 'ok' }
+  }
+  D.edges = [...m.values()]
+}
+applyEdits(); buildEdges(); buildFold()
 let expanded = false
 const outOf = (id) => (expanded ? fullOut : foldOut).get(id) || []
 const inOf = (id) => (expanded ? fullIn : foldIn).get(id) || []
@@ -433,7 +472,9 @@ const item = (n, right = '', v = n.verified) => `<button class="item${n.outside 
 function rel(title, es, key) {
   if (!es.length) return ''
   const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
-  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.loose ? ' · 추정' : '') + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
+  const tag = (e) => (kind[e.type] || e.type) + (e.loose ? ' · 추정' : '') + (e.manual === 'add' ? ' · 사람이 이음' : e.manual === 'ok' ? ' · 사람이 확인' : '') + (e.indirect ? ' · 간접' : '')
+  const row = (e) => !editing ? item(byId.get(e[key]), tag(e), e.verified) : `<div class="relrow">${item(byId.get(e[key]), tag(e), e.verified)}${e.loose ? `<button class="mini" data-eok="${esc(ek(e))}" title="이 추정 연결이 맞다고 확인한다">확인</button>` : ''}<button class="mini cut" data-ecut="${esc(ek(e))}" title="이 연결을 끊는다">끊기</button></div>`
+  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map(row).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
 }
 function tree(id) { // 컴포넌트 트리 (들여쓰기)
   let out = '', count = 0
@@ -466,10 +507,95 @@ function detail(id) {
     const m = [...fullAnc(id)].map((x) => byId.get(x)).filter((x) => x.type === 'menu')
     h += `<h3>이것을 쓰는 메뉴 (${m.length})</h3><div class="rel">${m.slice(0, 200).map((t) => item(t)).join('') || '<div class="empty">어느 메뉴에서도 닿지 않는다</div>'}</div>`
   }
+  if (editing && NEXT[n.type]) h += `<div class="ebox"><b>여기서 잇기</b><select id="eKind">${NEXT[n.type].map(([t, ty, k], i) => `<option value="${i}">${k}</option>`).join('')}</select><input id="eQ" type="search" placeholder="이을 상대의 이름으로 찾기" aria-label="이을 상대 찾기"><div class="res rel" id="eRes"></div></div>`
   h += rel('여기서 나가는 연결', fullOut.get(id) || [], 'to') + rel('여기로 들어오는 연결', fullIn.get(id) || [], 'from')
   $('right').innerHTML = h
+  if (editing && NEXT[n.type]) { $('eQ').oninput = $('eKind').onchange = () => drawPick(id); drawPick(id) }
 }
-$('right').onclick = (e) => { const p = e.target.closest('[data-page]'); if (p) return showPage(p.dataset.page); const b = e.target.closest('.item'); if (b) focus(b.dataset.id) }
+// 어떤 항목에서 어떤 항목으로 이을 수 있는가: [상대의 종류, 연결의 종류, 보이는 말]
+const NEXT = { menu: [['screen', 'opens', '화면을 연다']], screen: [['api', 'calls', 'API를 부른다'], ['component', 'uses', '컴포넌트를 쓴다']], component: [['api', 'calls', 'API를 부른다'], ['component', 'uses', '컴포넌트를 쓴다']], api: [['service', 'calls', '서비스를 부른다']], service: [['sql', 'calls', 'SQL을 실행한다'], ['service', 'calls', '다른 서비스를 부른다']], sql: [['table', 'reads', '테이블을 조회한다'], ['table', 'writes', '테이블을 변경한다']] }
+function drawPick(id) {
+  const [t, ty] = NEXT[byId.get(id).type][Number($('eKind').value) || 0], q = $('eQ').value.trim().toLowerCase()
+  const have = new Set((fullOut.get(id) || []).filter((e) => e.type === ty).map((e) => e.to))
+  const list = D.nodes.filter((x) => x.type === t && x.id !== id && !have.has(x.id) && (!q || label(x).toLowerCase().includes(q) || x.id.toLowerCase().includes(q))).sort(sortKo)
+  $('eRes').innerHTML = !q ? '<div class="empty">이름을 넣으면 후보가 나온다. 고르면 바로 이어진다.</div>' : list.length ? list.slice(0, 40).map((x) => `<div class="relrow">${item(x)}<button class="mini" data-eadd="${esc(id + '|' + x.id + '|' + ty)}">잇기</button></div>`).join('') + (list.length > 40 ? `<div class="more">외 ${list.length - 40}개 — 이름을 더 넣는다</div>` : '') : '<div class="empty">맞는 항목이 없다</div>'
+}
+const cutKey = (k) => { const [from, to, type] = k.split('|'); return { from, to, type } }
+function edit(op, k) {
+  const x = cutKey(k), same = (e) => ek(e) === k
+  const cur = D.edges.find(same)
+  if (op === 'cut') {
+    if (EDITS.some((e) => e.op === 'add' && same(e)) && cur?.manual === 'add') EDITS = EDITS.filter((e) => !same(e)) // 내가 이은 것을 끊으면 이은 것만 취소한다
+    else { EDITS = EDITS.filter((e) => !same(e)); EDITS.push({ op: 'cut', ...x, edge: cur ? { source: cur.source, ...(cur.fn ? { fn: cur.fn } : {}), ...(cur.loose ? { loose: true } : {}), ...(cur.indirect ? { indirect: true } : {}), ...(cur.at ? { at: cur.at } : {}) } : {} }) }
+  } else if (op === 'ok') { if (!EDITS.some((e) => e.op === 'ok' && same(e))) EDITS.push({ op: 'ok', ...x }) }
+  else if (op === 'add') { EDITS = EDITS.filter((e) => !(e.op === 'cut' && same(e))); if (!cur && !EDITS.some((e) => e.op === 'add' && same(e))) EDITS.push({ op: 'add', ...x }) }
+  changed()
+}
+function undo(i) { EDITS.splice(i, 1); changed(true) }
+function changed(list) {
+  editsAt = new Date().toISOString(); saveState = 'unsaved'
+  try { localStorage.setItem(LKEY, JSON.stringify({ at: editsAt, edits: EDITS, saved: false })) } catch (e) {}
+  applyEdits(); buildEdges(); buildFold()
+  const keep = sel || root
+  if (root && byId.has(root)) { drawTabs(); drawList(); draw(); if (mode !== 'graph') render() }
+  if (list) showEdits(); else if (keep) detail(keep)
+  drawBar(); save()
+}
+// 저장: 설정 화면에서 연 그림은 서버가 저장한다. 파일을 직접 연 그림은 위키 폴더를 한 번 골라 주면 그 폴더에 쓴다.
+const SRV = /^https?:/.test(location.protocol) ? new URLSearchParams(location.search).get('t') : null
+async function save() {
+  const body = { version: 1, savedAt: editsAt, edits: EDITS }
+  try {
+    if (SRV) { const r = await fetch('/api/links', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wiki-Token': SRV }, body: JSON.stringify({ edits: EDITS }) }); if (!r.ok) throw new Error((await r.json()).error || r.status) }
+    else if (dirHandle) { const d = await dirHandle.getDirectoryHandle('data', { create: true }), f = await d.getFileHandle('links.json', { create: true }), w = await f.createWritable(); await w.write(JSON.stringify(body, null, 2) + '\n'); await w.close() }
+    else { saveState = window.showDirectoryPicker ? 'needdir' : 'nofs'; return drawBar() }
+    saveState = 'saved'
+    try { localStorage.setItem(LKEY, JSON.stringify({ at: editsAt, edits: EDITS, saved: true })) } catch (e) {}
+  } catch (e) { saveState = 'error'; saveErr = String(e.message || e) }
+  drawBar()
+}
+let saveErr = ''
+async function pickDir() {
+  try {
+    const h = await window.showDirectoryPicker({ mode: 'readwrite' })
+    let ok = false; try { await h.getFileHandle('atlas.html'); ok = true } catch (e) {}
+    if (!ok) { saveState = 'wrongdir'; return drawBar() }
+    dirHandle = h; save()
+  } catch (e) { /* 고르기를 취소했다 */ }
+}
+function download() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, savedAt: editsAt, edits: EDITS }, null, 2) + '\n'], { type: 'application/json' })); a.download = 'links.json'; a.click() }
+async function rebuild() { // 설정 화면에서 연 경우: 뼈대·위키 페이지·그림을 다시 만들고 새로 연다
+  const st = $('ebar').querySelector('.st'); 
+  for (const [tool, name] of [['extract', '연결 다시 뽑는 중'], ['pages', '위키 페이지 다시 만드는 중'], ['atlas', '그림 다시 만드는 중']]) {
+    if (st) st.textContent = name + '…'
+    const r = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wiki-Token': SRV }, body: JSON.stringify({ tool }) }).then((x) => x.json()).catch((e) => ({ code: 1, out: String(e) }))
+    if (r.code !== 0 && tool !== 'pages') { saveState = 'error'; saveErr = name + ' 실패: ' + String(r.out || r.error || '').slice(-200); return drawBar() }
+  }
+  try { sessionStorage.setItem('atlas-back', JSON.stringify({ root, mode, editing: true })) } catch (e) {}
+  location.reload()
+}
+function drawBar() {
+  $('bEdit').classList.toggle('on', editing); $('bEdit').textContent = editing ? '고치기 끝내기' : `고치기${EDITS.length ? ` (${EDITS.length})` : ''}`
+  const bar = $('ebar'); bar.classList.toggle('on', editing || saveState !== 'saved'); if (!bar.classList.contains('on')) return
+  const msg = { saved: ['저장됨', ''], unsaved: ['저장하는 중…', ''], needdir: ['아직 저장되지 않았다. 위키 폴더(atlas.html 이 있는 폴더)를 한 번 골라 주면 그 뒤로는 자동으로 저장한다.', 'warn'], wrongdir: ['고른 폴더에 atlas.html 이 없다. 위키 폴더를 다시 고른다.', 'warn'], nofs: ['이 브라우저는 폴더에 직접 저장하지 못한다. 내려받은 links.json 을 위키 폴더의 data 폴더에 넣는다. (Chrome이나 Edge에서는 자동으로 저장된다)', 'warn'], error: ['저장하지 못했다: ' + saveErr, 'warn'] }[saveState]
+  bar.innerHTML = `<b>고치기</b><span>오른쪽 정보의 연결마다 [끊기]·[확인]이 있고, 위쪽 "여기서 잇기"로 빠진 연결을 잇는다.</span><button class="btn" id="eList">고친 것 ${EDITS.length}건 보기</button><span class="st ${msg[1]}">${esc(msg[0])}</span>`
+    + (saveState === 'needdir' || saveState === 'wrongdir' ? '<button class="btn" id="eDir">위키 폴더 고르기</button>' : '') + (saveState === 'nofs' ? '<button class="btn" id="eDown">links.json 내려받기</button>' : '') + (saveState === 'error' ? '<button class="btn" id="eRetry">다시 저장</button>' : '')
+    + (saveState === 'saved' && EDITS.length + GEN_EDITS.length ? (SRV ? '<button class="btn" id="eBuild" title="고친 것을 위키 페이지와 보고서에도 반영한다">위키 페이지에도 반영 (다시 만들기)</button>' : '<span class="st">위키 페이지에 반영하려면 설정 화면에서 [저장하고 실행]을 다시 누른다.</span>') : '')
+}
+function showEdits() {
+  const name = (id) => byId.has(id) ? `${TNAME[byId.get(id).type] || ''} ${label(byId.get(id))}` : id
+  $('right').innerHTML = `<h3>고친 것 (${EDITS.length})</h3><p class="empty">취소하면 도구가 뽑은 원래 상태로 돌아간다.</p><div class="elist">` + (EDITS.map((e, i) => `<div class="relrow"><span class="k">${{ cut: '끊음', add: '이음', ok: '확인' }[e.op]}</span><span class="t">${esc(name(e.from))} → ${esc(name(e.to))}${!byId.has(e.from) || !byId.has(e.to) ? ' <span class="tag">항목 없음</span>' : ''}</span><button class="mini" data-eundo="${i}">취소</button></div>`).join('') || '<div class="empty">없음</div>') + '</div>'
+}
+$('bEdit').onclick = () => { editing = !editing; drawBar(); if (sel || root) detail(sel || root) }
+$('ebar').onclick = (e) => { const id = e.target.id; if (id === 'eList') showEdits(); if (id === 'eDir') pickDir(); if (id === 'eDown') download(); if (id === 'eRetry') save(); if (id === 'eBuild') rebuild() }
+$('right').onclick = (e) => {
+  const t = e.target
+  if (t.dataset.ecut) return edit('cut', t.dataset.ecut)
+  if (t.dataset.eok) return edit('ok', t.dataset.eok)
+  if (t.dataset.eadd) return edit('add', t.dataset.eadd)
+  if (t.dataset.eundo) return undo(Number(t.dataset.eundo))
+  const p = t.closest('[data-page]'); if (p) return showPage(p.dataset.page); const b = t.closest('.item'); if (b) focus(b.dataset.id)
+}
 
 // ---------- 위키 페이지 읽기 (간단한 마크다운 표시) ----------
 function inline(s) {
@@ -716,9 +842,12 @@ function stepView() {
 }
 drawModes()
 
-drawTabs(); drawList()
-const first = D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0] || D.nodes.find((n) => n.type === 'screen' && !n.outside) || D.nodes[0]
+drawTabs(); drawList(); drawBar()
+if (saveState === 'unsaved') save() // 지난번에 저장하지 못한 고침이 있다
+let back = null; try { back = JSON.parse(sessionStorage.getItem('atlas-back') || 'null'); sessionStorage.removeItem('atlas-back') } catch (e) {}
+const first = (back && byId.get(back.root)) || D.nodes.filter((n) => n.type === 'menu' && !n.outside).sort((a, b) => label(a).localeCompare(label(b), 'ko'))[0] || D.nodes.find((n) => n.type === 'screen' && !n.outside) || D.nodes[0]
 if (first) focus(first.id)
+if (back) { if (back.editing) { editing = true; drawBar(); detail(first.id) } if (back.mode && back.mode !== 'graph') setMode(back.mode) }
 </script>
 </body>
 </html>

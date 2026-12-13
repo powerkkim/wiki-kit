@@ -1,4 +1,4 @@
-// wiki-setup v0.12 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
+// wiki-setup v0.13 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-setup.mjs      (키트 저장소에서는  node setup.mjs)
 // 옵션: --no-open  브라우저를 자동으로 열지 않는다 / --port <번호>
 //
@@ -11,6 +11,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { saveLinks } from './raw.mjs'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -216,7 +217,10 @@ function result() {
   const out = { hasSkeleton: fs.existsSync(f), hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [], warnings: [] }
   { const md = path.join(wikiDir, 'menus'); out.pages = fs.existsSync(md) ? fs.readdirSync(md).filter((x) => x.endsWith('.md') && !x.startsWith('_')).length : 0 }
   const rep = path.join(wikiDir, 'data', 'skeleton-report.md')
-  if (fs.existsSync(rep)) out.warnings = (readText(rep).split(/^## 경고.*$/m)[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, ''))
+  const section = (text, head) => (text.split(new RegExp(`^## ${head}.*$`, 'm'))[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, '').replace(/`/g, ''))
+  out.infos = []; out.links = 0; out.loose = 0
+  if (fs.existsSync(rep)) { const t = readText(rep); out.warnings = section(t, '경고'); out.infos = section(t, '알림'); out.loose = Number(t.match(/주소 문자열로 이은 연결 \| (\d+)/)?.[1] ?? 0) }
+  { const lf = path.join(wikiDir, 'data', 'links.json'); if (fs.existsSync(lf)) try { out.links = (JSON.parse(readText(lf)).edits ?? []).length } catch { out.links = 0 } }
   if (out.hasSkeleton) {
     const nodes = JSON.parse(fs.readFileSync(f, 'utf8'))
     for (const n of nodes) if (!n.outside) out.counts[n.type] = (out.counts[n.type] ?? 0) + 1
@@ -254,6 +258,11 @@ const API = {
     const bodies = coreBodies(c.sources, c.scope, [...new Set(words)])
     fs.writeFileSync(f, buildConfig(fs.existsSync(f) ? readText(f) : null, bodies, fs.existsSync(ex) ? readText(ex) : null))
     return { ok: true, file: f, check: c }
+  },
+  // 그림에서 끊고·잇고·확인한 연결을 저장한다 (data/links.json). 다음 추출부터 적용된다
+  links: async (b) => {
+    needWiki()
+    return { saved: saveLinks(wikiDir, b.edits) }
   },
   run: async (b) => {
     needWiki()
