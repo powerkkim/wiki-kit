@@ -114,6 +114,7 @@ export function saveLinks(root, edits) {
 }
 // edges: Map("from|to|type" -> 연결). 그 자리에서 고친다. hasNode(id): 그 항목이 있는가
 // -> { cut, add, ok, stale: [{ edit, why }] }
+// 추정 이유(why)는 지우지 않는다. 사람이 확인한 연결(manual)은 이유가 남아 있어도 확실한 것으로 본다 — 확인을 취소하면 다시 추정이 된다
 export function applyLinks(edges, hasNode, edits) {
   const r = { cut: 0, add: 0, ok: 0, stale: [] }
   for (const ed of edits) {

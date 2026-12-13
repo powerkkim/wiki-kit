@@ -1,4 +1,4 @@
-// wiki-atlas v0.13 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.14 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)
@@ -51,7 +51,9 @@ const relations = buildRelations([...nodes.values()].filter((n) => n.type === 's
 // 왼쪽 위에 보일 이름: 담당 범위의 폴더 이름 (설정에 없으면 비운다)
 let title = ''
 try { const cfg = fs.readFileSync(path.join(root, 'config.local.md'), 'utf8').replace(/\r/g, ''); const sec = (cfg.split(/^## 담당 범위.*$/m)[1] ?? '').split(/^## /m)[0]; const names = [...sec.matchAll(/^\|\s*[A-Z][A-Z0-9]*\s*\|\s*([^|\n]+?)\s*\|/gm)].map((m) => m[1].split(/[\\/]/).filter(Boolean).pop()).filter((x) => x && !/^(경로|---)/.test(x)); title = [...new Set(names)].slice(0, 3).join(' · ') } catch { /* 설정이 없으면 이름 없이 */ }
-const data = { title, generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
+// 도구가 잇지 못한 곳 (추출 도구가 남긴 목록). 추정 연결은 연결 자체에 이유가 붙어 있으므로 여기서는 잇지 못한 곳만 담는다
+const open = fs.existsSync(path.join(root, 'data/skeleton-open.json')) ? load('data/skeleton-open.json').filter((o) => o.kind === 'miss') : []
+const data = { title, open, generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
 const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8')
 if (!tpl.includes('/*__DATA__*/')) { console.error('atlas-template.html 에 데이터 자리가 없다.'); process.exit(1) }
 // </script> 로 끊기지 않게 < 를 바꿔 넣는다
@@ -59,9 +61,9 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c')
 fs.writeFileSync(path.join(root, 'atlas.html'), tpl.replace('/*__DATA__*/', () => json))
 
 const c = (t) => data.nodes.filter((n) => n.type === t).length
-const ev = data.edges.filter((e) => e.verified).length
+const ev = data.edges.filter((e) => !(e.why && !e.manual)).length
 console.log('== 아틀라스 생성 ==')
 console.log(`메뉴 ${c('menu')}, 화면 ${c('screen')}, 컴포넌트 ${c('component')}, API ${c('api')}, 서비스 ${c('service')}, SQL ${c('sql')}, 테이블 ${c('table')}, 역할 ${c('role')}`)
-console.log(`연결 ${data.edges.length}개 (확인됨 ${ev}, 후보 ${data.edges.length - ev}), 위키 페이지 ${Object.keys(pages).length}개, 파일 크기 ${Math.round(Buffer.byteLength(json) / 1024)}KB`)
+console.log(`연결 ${data.edges.length}개 (확실 ${ev}, 추정 ${data.edges.length - ev}), 잇지 못한 곳 ${open.length}개, 위키 페이지 ${Object.keys(pages).length}개, 파일 크기 ${Math.round(Buffer.byteLength(json) / 1024)}KB`)
 console.log(`테이블 관계 ${relations.length}개` + (Object.keys(columns).length ? `, 컬럼 정보: 테이블 ${Object.keys(columns).length}개 (data/raw/columns.csv)` : ''))
 console.log('결과: atlas.html — 브라우저로 연다. 이 파일은 위키 폴더 밖으로 내보내지 않는다.')

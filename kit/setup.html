@@ -72,7 +72,7 @@
 </head>
 <body>
 <header>
-  <h1>wiki-kit 설정<small>v0.12 · 2026-12-13</small></h1>
+  <h1>wiki-kit 설정<small>v0.13 · 2026-12-13</small></h1>
   <span class="pill" id="mode"></span>
   <span class="grow"></span>
   <button class="btn small" id="bTheme">밝게/어둡게</button>
@@ -343,7 +343,8 @@ function drawSummary() {
   el.innerHTML = `<div class="sum"><div><b>담당</b> ${Object.keys(names).filter((k) => r.counts[k]).map((k) => `${names[k]} ${r.counts[k]}`).join(' · ') || '없음'}</div>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}<div><b>위키 페이지</b> ${r.pages || 0}개 / 담당 메뉴 ${r.menus.length}개${r.menus.length && !r.pages ? ((r.warnings || []).length ? ' — 경고가 있어 만들지 않았다' : ' — 아직 만들지 않았다. [저장하고 실행]이나 [위키 페이지만 다시 만들기]를 누른다') : ''}</div></div>
     <div class="bar" style="margin-top:0">${r.hasAtlas ? `<a class="btn main" href="/atlas?t=${encodeURIComponent(TOKEN)}" target="_blank" rel="noopener" style="text-decoration:none">그림(아틀라스) 열기</a><span class="st">위키 폴더의 <code>atlas.html</code>을 더블클릭해도 같다.</span>` : '<span class="st">그림은 아직 만들지 않았다.</span>'}</div>
     ${(r.infos || []).length ? `<div class="warnbox" style="border-color:var(--line);color:inherit"><b>알림 ${r.infos.length}건 — 진행은 되지만 알고 있어야 한다</b><ul>${r.infos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-    ${r.hasAtlas ? `<div style="margin:6px 0">틀린 연결이 보이면 [그림 열기]의 <b>고치기</b>에서 끊고, 빠진 연결은 잇는다${r.loose ? ` (주소 문자열로 추정한 연결 ${r.loose}개는 [확인]으로 맞다고 표시할 수 있다)` : ''}. 지금까지 고친 것 ${r.links || 0}건. 고친 것은 저장되어 다시 실행해도 유지된다.</div>` : ''}
+    ${r.grade ? `<div style="margin:6px 0"><b>연결의 등급</b> — 확실 ${r.grade.sure}개 (${esc(r.grade.pct)}) · 추정 ${r.grade.guess}개 · 잇지 못한 곳 ${r.grade.miss}개. 확실한 연결은 확인할 필요가 없다. 추정과 잇지 못한 곳만 [그림 열기]의 <b>데이터 점검</b>에서 본다.</div>` : ''}
+    ${r.hasAtlas ? `<div style="margin:6px 0">추정 연결은 [그림 열기]의 <b>고치기</b>에서 맞으면 [확인], 틀리면 [끊기], 빠진 연결은 잇는다. 지금까지 고친 것 ${r.links || 0}건. 고친 것은 저장되어 다시 실행해도 유지된다.</div>` : ''}
     ${(r.warnings || []).length ? `<div class="warnbox"><b>경고 ${r.warnings.length}건 — 메뉴 정리를 시작하기 전에 먼저 해결한다</b><ul>${r.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}`
   $('menus').innerHTML = r.menus.length ? `<p style="margin:12px 0 0"><b>찾은 담당 메뉴 ${r.menus.length}개</b> — 페이지는 위 5번에서 한 번에 만든다(위키 폴더의 <code>menus/</code>, 그림 안에서도 읽힌다). 소스에 적힌 사실(화면·API·SQL·테이블)이 들어 있다. 동작 설명과 업무 규칙까지 채우려면 Claude Code 창에 <code>/wiki-menu 전체</code>를 한 번 넣는다. <button class="btn small" data-copy="/wiki-menu 전체">복사</button> 메뉴 하나만 하려면 아래 명령을 쓴다.</p>
     <table><tr><th>메뉴</th><th>메뉴 ID</th><th>화면 주소</th><th>명령</th><th></th></tr>${r.menus.slice(0, 200).map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${esc(m.route)}</td><td><code>/wiki-menu ${esc(m.name)}</code></td><td><button class="btn small" data-copy="/wiki-menu ${esc(m.name)}">복사</button></td></tr>`).join('')}</table>${r.menus.length > 200 ? `<div class="st">외 ${r.menus.length - 200}개는 그림에서 본다.</div>` : ''}` : ''

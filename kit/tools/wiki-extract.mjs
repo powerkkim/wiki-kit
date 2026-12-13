@@ -1,7 +1,7 @@
-// wiki-extract v0.19 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.20 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
-// 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
+// 소스는 읽기만 한다. 결과는 data/skeleton-*.json(뼈대, 미결 목록), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
 // 정규식 기반이라 놓치는 것이 있다. 결과는 "후보"이며, 페이지에 옮기기 전에 소스에서 확인한다.
 //
 // 범위: config.local.md 의 "소스 위치"는 연결을 따라가려고 읽는 전체 범위,
@@ -78,7 +78,7 @@ function addNode(id, type, name, source, file, extra = {}) {
 function addEdge(from, to, type, source, extra = {}) {
   const k = `${from}|${to}|${type}`
   if (!edges.has(k)) edges.set(k, { from, to, type, source, auto: true, ...extra })
-  else { const e = edges.get(k); if (!extra.indirect) delete e.indirect; if (!extra.loose && e.loose) { delete e.loose; if (extra.fn) e.fn = extra.fn } } // 직접 연결이 하나라도 있으면 직접으로, 정밀하게 읽은 것이 하나라도 있으면 추정이 아닌 것으로 본다
+  else { const e = edges.get(k); if (!extra.indirect) delete e.indirect; if (!extra.loose && e.loose) { delete e.loose; if (extra.fn) e.fn = extra.fn } if (!extra.why) { delete e.why; delete e.pre } else if (e.why && !extra.pre) delete e.pre } // 직접 연결이 하나라도 있으면 직접으로, 정밀하게 읽은 것이 하나라도 있으면 추정이 아닌 것으로 본다
 }
 const normUrl = (u) => u.replace(/\$\{[^}]*\}/g, '{}').replace(/\{[^}]*\}/g, '{}').replace(/:\w+/g, '{}').replace(/\?.*$/, '').replace(/\/+$/, '') || '/'
 const showUrl = (u) => u.replace(/\$\{([^}]*)\}/g, '{$1}').replace(/\?.*$/, '')
@@ -254,7 +254,8 @@ function addSql(mapper, id, body, f, line, bodyStart, text, full = body) {
   const sqlId = addNode(`sql:${mapper}.${id}`, 'sql', `${mapper}.${id}`, src(f, line), f)
   Object.assign(nodes.get(sqlId), sqlInfo(full))
   sqlIds.set(`${mapper}.${id}`, sqlId)
-  if (/\$\{/.test(body)) notes.dynamicSql.push({ file: f, text: `${mapper}.${id} (${src(f, line)}) — \${} 사용, 테이블이 더 있을 수 있다` })
+  // ${} 가 테이블 자리에 있을 때만 알린다. 조건이나 정렬에 쓴 ${} 는 테이블과 상관없다
+  if (/\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:[\w.]*\.)?[\w]*\$\{/i.test(uncdata(body).replace(/<[^>]+>/g, ' '))) notes.dynamicSql.push({ file: f, text: `${mapper}.${id} (${src(f, line)}) — 테이블 이름을 \${} 로 조립한다. 테이블이 더 있을 수 있다` })
   for (const t of tablesOf(body)) {
     const tl = text ? lineAt(text, bodyStart + t.offset) : line
     addNode(`table:${t.name}`, 'table', t.name, src(f, tl), null)
@@ -321,13 +322,14 @@ const mapPath = (arg, cls) => { // 매핑 어노테이션의 주소. 문자열 �
   return ok ? { url } : { url: firstStr(arg), unresolved: a }
 }
 const classes = new Map() // 클래스명 -> 정보
-const implOf = {}
+const implOf = {}, implAll = {}, clsCount = new Map() // implAll: 인터페이스 -> 구현 클래스들, clsCount: 같은 이름의 클래스 수
 for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
   const text = read(f)
   const decl = text.match(/^(?!\s*(?:\*|\/\/)).*?\b(class|interface)\s+(\w+)([^{]*)\{/m)
   if (!decl) continue
   const cls = decl[2], isInterface = decl[1] === 'interface'
-  for (const i of (decl[3].match(/\bimplements\s+([\w\s,<>.]+)/)?.[1] ?? '').split(',')) { const n = i.trim().replace(/<.*$/, '').split('.').pop(); if (n) implOf[n] = cls }
+  for (const i of (decl[3].match(/\bimplements\s+([\w\s,<>.]+)/)?.[1] ?? '').split(',')) { const n = i.trim().replace(/<.*$/, '').split('.').pop(); if (n) { implOf[n] = cls; (implAll[n] ??= new Set()).add(cls) } }
+  clsCount.set(cls, (clsCount.get(cls) ?? 0) + 1)
   const head = text.slice(0, decl.index + decl[0].length)
   const info = {
     f, cls, isInterface, methods: new Map(), fields: {},
@@ -373,7 +375,12 @@ for (const f of allFiles.filter((x) => x.endsWith('.java'))) {
     }
     if (!info.methods.has(name)) info.methods.set(name, m)
     else if (info.controller && m.mapping && info.methods.get(name).mapping) info.methods.set(`${name}#${m.line}`, m) // 이름이 같아도 주소가 따로 있으면 다른 API 다
-    else { const o = info.methods.get(name); o.calls.push(...m.calls); m.bare.forEach((b) => o.bare.add(b)); o.mapping ??= m.mapping } // 같은 이름의 메서드는 합친다
+    else { const o = info.methods.get(name), ks = (x) => new Set(x.calls.map((c) => `${c.type}.${c.method}`)), a = ks(o), b = ks(m); o.over = (o.over ?? 1) + 1
+      // 이름이 같은 메서드: 어느 것이 불리는지 가리지 못한다. 모두에 들어 있는 호출은 어느 쪽이 불려도 일어나므로 확실하고, 일부에만 있는 호출은 추정이다.
+      // 같은 이름의 다른 메서드를 부르기만 하는 것(인자를 채워 넘기는 것)은 하는 일이 같으므로 비교에서 뺀다
+      const pass = (x) => x.bare.has(name) && !x.calls.length
+      if (!pass(m)) { const first = o.common === undefined && pass(o); o.common = first ? b : new Set([...(o.common ?? a)].filter((k) => b.has(k))); o.bareCommon = first ? new Set(m.bare) : new Set([...(o.bareCommon ?? o.bare)].filter((k) => m.bare.has(k))) }
+      o.calls.push(...m.calls); m.bare.forEach((b) => o.bare.add(b)); o.mapping ??= m.mapping } // 같은 이름의 메서드는 합친다
     i += Math.max(body.length - 1, 0)
   }
   // 어노테이션 방식 SQL
@@ -390,35 +397,45 @@ function effective(info, name, seen = new Set()) { // 같은 클래스의 다른
   if (!m || seen.has(name)) return []
   seen.add(name)
   const out = [...m.calls]
-  for (const b of m.bare) if (b !== name && info.methods.has(b)) out.push(...effective(info, b, seen))
+  for (const b of m.bare) if (b !== name && info.methods.has(b)) out.push(...effective(info, b, seen).map((c) => (seen.size && name === seen.values().next().value ? { ...c, viaBare: b } : c)))
   return out
 }
 const svcName = (cls) => cls.replace(/Impl$/, '')
 const visited = new Set()
-function follow(fromId, info, name, depth = 0) {
+function follow(fromId, info, name, depth = 0, baseWhy = '') { // baseWhy: 이 항목에서 나가는 연결 모두에 붙는 추정 이유 (구현 클래스가 여럿일 때)
   if (depth > 12) return
   for (const c of effective(info, name)) {
     const target = resolveClass(c.type)
     const key = `${c.type}.${c.method}`
-    if (sqlIds.has(key)) { addEdge(fromId, sqlIds.get(key), 'calls', src(info.f, c.n)); continue }
+    const m0 = info.methods.get(name)
+    const why = [m0?.common && !(c.viaBare ? m0.bareCommon.has(c.viaBare) : m0.common.has(key)) ? `${info.cls}.${name} 이 ${m0.over}개(이름이 같고 하는 일이 다름)인데 그중 일부에만 있는 호출이다` : '',
+      (clsCount.get(c.type) ?? 0) > 1 ? `이름이 ${c.type} 인 클래스가 ${clsCount.get(c.type)}개라 하나를 골랐다` : '',
+      target && target.cls !== c.type && (implAll[c.type]?.size ?? 0) > 1 ? `${c.type} 의 구현 클래스가 ${implAll[c.type].size}개(${[...implAll[c.type]].slice(0, 4).join(', ')})라 어느 것이 불리는지 가리지 못해 모두 이었다` : '',
+      target && target.cls !== c.type && (clsCount.get(target.cls) ?? 0) > 1 ? `이름이 ${target.cls} 인 클래스가 ${clsCount.get(target.cls)}개라 하나를 골랐다` : ''].filter(Boolean).join('; ')
+    const ex = why || baseWhy ? { why: [baseWhy, why].filter(Boolean).join('; ') } : {}
+    if (sqlIds.has(key)) { addEdge(fromId, sqlIds.get(key), 'calls', src(info.f, c.n), ex); continue }
     if (!target) continue // JDK·라이브러리 타입
     if (target.mapper) { if (inScope(info.f)) notes.unresolvedJava.push({ file: info.f, text: `${fromId} → ${key} (${src(info.f, c.n)}) — 매퍼 메서드에 맞는 SQL을 찾지 못했다` }); continue }
     if (target.controller || !target.methods.has(c.method)) continue
     if (!(target.component || /(Service|ServiceImpl|Manager|Facade|Biz|Logic|Handler|Helper|Component|Support|Provider)$/.test(target.cls))) continue
     const sn = svcName(c.type === target.cls ? target.cls : c.type)
-    const to = addNode(`service:${sn}.${c.method}`, 'service', `${sn}.${c.method}`, src(target.f, target.methods.get(c.method).line), target.f)
-    addEdge(fromId, to, 'calls', src(info.f, c.n))
-    if (!visited.has(to)) { visited.add(to); follow(to, target, c.method, depth + 1) }
+    const multi = target.cls !== c.type && (implAll[c.type]?.size ?? 0) > 1 && classes.get(c.type)
+    let at = src(target.f, target.methods.get(c.method).line)
+    if (multi) { const t = read(multi.f), k = t.search(new RegExp(`\\b${c.method}\\s*\\(`)); at = src(multi.f, k >= 0 ? lineAt(t, k) : 1) } // 구현이 여럿이면 출처는 인터페이스
+    const to = addNode(`service:${sn}.${c.method}`, 'service', `${sn}.${c.method}`, at, (multi || target).f)
+    addEdge(fromId, to, 'calls', src(info.f, c.n), ex)
+    const impls = target.cls !== c.type && (implAll[c.type]?.size ?? 0) > 1 ? [...implAll[c.type]].slice(0, 8).map((x) => classes.get(x)).filter((x) => x?.methods.has(c.method)) : [target]
+    for (const t of impls) { const vk = impls.length > 1 ? `${to}@${t.cls}` : to; if (!visited.has(vk)) { visited.add(vk); follow(to, t, c.method, depth + 1, impls.length > 1 ? `${c.type} 의 구현 클래스가 ${impls.length}개(${impls.map((x) => x.cls).join(', ')})라 모두 이었다` : '') } }
   }
 }
-const apiByKey = new Map()
+const apiByKey = new Map(), apiDup = new Map() // apiDup: 방식과 주소가 같은 API가 여럿인 것
 for (const info of classes.values()) {
   if (!info.controller) continue
   for (const [name, m] of info.methods) {
     if (!m.mapping) continue
     const url = joinPath(info.base, m.mapping.sub)
     const id = addNode(`api:${m.mapping.verb} ${url}`, 'api', `${info.cls}.${name.split('#')[0]}`, src(info.f, m.mapping.line), info.f)
-    apiByKey.set(`${m.mapping.verb} ${normUrl(url)}`, id)
+    { const k0 = `${m.mapping.verb} ${normUrl(url)}`; if (apiByKey.has(k0) && apiByKey.get(k0) !== id) apiDup.set(k0, (apiDup.get(k0) ?? 1) + 1); apiByKey.set(k0, id) }
     for (const v of [m.mapping.verb, ...(m.mapping.verbs ?? [])]) for (const sub of [m.mapping.sub, ...(m.mapping.alts ?? [])]) { const k = `${v} ${normUrl(joinPath(info.base, sub))}`; if (!apiByKey.has(k)) apiByKey.set(k, id) }
     follow(id, info, name)
   }
@@ -648,15 +665,18 @@ function apisForLoose(u) { // 주소 문자열 하나에 맞는 API 들. 방식�
   if (real(nu) < 2) return []
   const base = nu.startsWith('/') ? nu : '/' + nu
   const cands = u.more ? [base + '/{}', base + '/{}/{}'].map((p) => p.replace(/\/+/g, '/')) : [base] // 값을 더 붙이는 주소는 그 자리에 값이 있는 주소로만 맞춘다
-  let hit = cands.filter((p) => apiPaths.has(p))
+  let hit = cands.filter((p) => apiPaths.has(p)), exact = hit.length > 0 && !u.more
   if (!hit.length) { // 접두어가 다른 경우 (프론트의 기본 주소, 게이트웨이 접두어): 남는 앞부분이 접두어로 보이고, 뒤쪽이 같은 주소가 하나뿐일 때만
     const prefixish = (x) => { const segs = x.split('/').filter(Boolean); return segs.length === 1 || (segs.length <= 3 && segs.every((g) => /api|^v\d+$|gateway|service|rest|prod|dev|stage/i.test(g))) }
     const tails = [...apiPaths.keys()].filter((p) => p.startsWith('/') && cands.some((c) => (p.length > c.length && p.endsWith(c) && prefixish(p.slice(0, p.length - c.length))) || (c.length > p.length && c.endsWith(p) && prefixish(c.slice(0, c.length - p.length)))))
     if (tails.length === 1 && real(tails[0]) >= 2) hit = tails
   }
   const all = hit.flatMap((p) => apiPaths.get(p)), same = all.filter((a) => u.verbs.has(a.verb) || a.verb === 'ANY')
-  return [...new Set((u.verbs.size && same.length ? same : all).map((a) => a.id))]
+  const ids = [...new Set((u.verbs.size && same.length ? same : all).map((a) => a.id))]
+  looseSure = exact && ids.length === 1 // 주소가 그대로 같고 그 주소의 API가 하나뿐이면 다른 답이 없다
+  return ids
 }
+let looseSure = false
 function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -> { calls, indirect }. only: 꺼내 쓰는 안쪽 함수 이름들
   const key = `${f}#${name}`
   if (depth > 5 || seen.has(key)) return { calls: [], indirect: false, loose: [] }
@@ -705,21 +725,24 @@ function usesIn(mod, from, to) { // 이 구간에서 쓰는, 다른 모듈에서
   }
   return out
 }
+let matchHow = null // 방금 맞춘 방법: null 이면 방식과 주소가 그대로 맞았다
 function apiNodeFor(call, screenFile) {
   const key = `${call.verb} ${normUrl(call.url)}`
+  matchHow = apiDup.has(key) ? { why: `방식과 주소가 같은 API가 ${apiDup.get(key)}개라 하나를 골랐다` } : null
   if (apiByKey.has(key)) return apiByKey.get(key)
+  matchHow = null
   const nu = normUrl(call.url)
   if (call.verb === 'ANY') { // 방식을 모르는 호출: 주소가 같은 API가 하나뿐이면 그것이다
     const same = [...apiByKey.keys()].filter((k) => k.slice(k.indexOf(' ') + 1) === nu)
     if (same.length === 1) return apiByKey.get(same[0])
   }
   const tail = [...apiByKey.keys()].filter((k) => { const [v, u] = [k.slice(0, k.indexOf(' ')), k.slice(k.indexOf(' ') + 1)]; return (v === call.verb || v === 'ANY') && (u.endsWith(nu) || nu.endsWith(u)) && Math.min(u.length, nu.length) > 4 })
-  if (tail.length === 1) return apiByKey.get(tail[0])
+  if (tail.length === 1) { const u = tail[0].slice(tail[0].indexOf(' ') + 1), pre = u.length >= nu.length ? `BE ${u.slice(0, u.length - nu.length)}` : `FE ${nu.slice(0, nu.length - u.length)}`; matchHow = { why: `주소의 뒷부분만 같다 (${pre.startsWith('BE') ? '백엔드' : '화면'} 쪽 앞에 ${pre.slice(3)} 가 더 있다)`, pre }; return apiByKey.get(tail[0]) }
   const rest = nu.replace(/^(\{\})+/, '') // 접두어가 외부 상수라 못 푼 주소: 뒤쪽 경로로 맞춘다
   if (rest !== nu && rest.split('/').filter((x) => x && x !== '{}').length >= 2) {
     const hit = [...apiByKey.keys()].filter((k) => k.slice(k.indexOf(' ') + 1).endsWith(rest)), same = hit.filter((k) => k.startsWith(call.verb + ' ') || k.startsWith('ANY '))
     const pick = same.length === 1 ? same : hit.length === 1 ? hit : []
-    if (pick.length) return apiByKey.get(pick[0])
+    if (pick.length) { const u = pick[0].slice(pick[0].indexOf(' ') + 1); matchHow = { why: `주소의 앞부분(상수·변수)을 풀지 못해 뒷부분으로 맞췄다 (백엔드 쪽 앞부분은 ${u.slice(0, u.length - rest.length) || '/'})`, pre: `X ${u.slice(0, u.length - rest.length)}` }; return apiByKey.get(pick[0]) }
     if (hit.length > 1) { notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 뒤쪽 경로가 같은 컨트롤러가 ${hit.length}개라 고르지 못했다` }); return null }
   }
   notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 맞는 컨트롤러를 찾지 못했다` })
@@ -736,7 +759,7 @@ function scanScreen(file, source) {
   if (screenSeen.has(file)) return id
   screenSeen.add(file)
   const mod = analyze(file), text = mod.text
-  for (const c of findCalls(text, 0, text.length, mod.consts, file)) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', src(file, c.line)) }
+  for (const c of findCalls(text, 0, text.length, mod.consts, file)) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', src(file, c.line), { ...matchHow }) }
   const looseLater = [] // 안전망은 정밀하게 읽은 연결을 모두 만든 뒤에 붙인다
   for (const u of looseUrlsIn(mod, 0, text.length, file)) looseLater.push({ u, source: src(file, u.line), extra: {} })
   for (const u of usesIn(mod, 0, text.length)) {
@@ -752,10 +775,10 @@ function scanScreen(file, source) {
     const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`))
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
-    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), ...(fnOf(c) ? { fn: fnOf(c) } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
+    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...matchHow, ...(r.indirect ? { indirect: true } : {}), ...(fnOf(c) ? { fn: fnOf(c) } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
     for (const lu of r.loose) looseLater.push({ u: lu, source: useSrc, extra: { ...(r.indirect ? { indirect: true } : {}), ...(called !== 'default' ? { fn: called } : {}), files: [`${aliasOf(lu.file)}:${relOf(lu.file)}`] } })
   }
-  for (const { u, source: s0, extra } of looseLater) for (const api of apisForLoose(u)) if (!edges.has(`${id}|${api}|calls`)) addEdge(id, api, 'calls', s0, { ...extra, loose: true, at: src(u.file, u.line) })
+  for (const { u, source: s0, extra } of looseLater) for (const api of apisForLoose(u)) if (!edges.has(`${id}|${api}|calls`)) addEdge(id, api, 'calls', s0, { ...extra, loose: true, ...(looseSure ? {} : { why: '호출 형태를 읽지 못해 주소 문자열만 보고 이었고, 맞는 API가 여럿이거나 주소가 조금 다르다' }), at: src(u.file, u.line) })
   const child = (target, tagName, fallbackIdx) => {
     if (hasScope && !inScope(target)) { skippedCommon.add(target); return } // 담당 밖 공통 컴포넌트는 건너뛴다
     const kebab = tagName.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(), kebab2 = tagName.replace(/\B([A-Z])/g, '-$1').toLowerCase() // AGrid -> a-grid
@@ -918,6 +941,9 @@ for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has
 // ================= 범위로 거르기 =================
 // 사람이 그림에서 고친 연결을 적용한다 (끊기·잇기·확인). 담당 범위를 따지기 전에 적용해, 이은 쪽 끝도 결과에 들어가게 한다
 const links = loadLinks(root)
+// 주소의 뒷부분만 맞은 연결: 같은 앞부분이 여러 연결에서 되풀이되면 공통 접두어(기본 주소, 게이트웨이 경로)이므로 확실한 것으로 본다
+{ const preN = new Map(); for (const e of edges.values()) if (e.pre) preN.set(e.pre, (preN.get(e.pre) ?? 0) + 1)
+  for (const e of edges.values()) if (e.pre) { if (preN.get(e.pre) >= 3) delete e.why; delete e.pre } }
 const fixed = applyLinks(edges, (id) => nodes.has(id), links.edits)
 const E0 = [...edges.values()]
 const outMap = new Map(), inMap = new Map()
@@ -997,6 +1023,17 @@ const unroutedScreens = sc.filter((n) => !routed.has(n.id))
 const orphanApi = ap.filter((n) => !E.some((e) => e.to === n.id))
 const orphanSql = sq.filter((n) => !E.some((e) => e.to === n.id))
 const mineOnly = (arr) => [...new Set(arr.filter((x) => !x.file || inScope(x.file)).map((x) => x.text))]
+// 등급: 이유(why)가 없는 연결은 도구가 확실하다고 본 것, 있는 것은 추정. 사람이 확인하거나 이은 것은 확실.
+const gradeOf = (e) => (e.why && !e.manual ? 'guess' : 'sure')
+const myEdges = E.filter((e) => !byId.get(e.from)?.outside), guessEdges = myEdges.filter((e) => gradeOf(e) === 'guess')
+const whyKind = (w) => (/이름이 같고 하는 일이 다름/.test(w) ? '이름이 같고 하는 일이 다른 메서드가 여러 개' : /의 구현 클래스가/.test(w) ? '구현 클래스가 여러 개' : /^이름이 \S+ 인 클래스가/.test(w) ? '이름이 같은 클래스가 여러 개' : w.replace(/ \(.*\)$/, ''))
+const atOf = (t) => t.match(/\(([A-Za-z][\w-]*:[^()\s]+:\d+)\)/)?.[1]
+const openItems = [ // 도구가 끝까지 잇지 못한 곳. 그림의 "데이터 점검"과 에이전트가 이 목록을 쓴다
+  ...guessEdges.map((e) => ({ kind: 'guess', from: e.from, to: e.to, type: e.type, why: e.why, at: e.at ?? e.source })),
+  ...[['url', notes.unresolvedUrl, '주소를 풀지 못한 호출'], ['api', notes.unmatched, '맞는 API를 찾지 못한 호출'], ['sql', notes.unresolvedJava, '맞는 SQL을 찾지 못한 매퍼 호출'], ['dynamic', notes.dynamicSql, '조립하는 SQL'], ['route', notes.skipped.filter(() => !hasScope), '화면 파일을 찾지 못한 라우트']]
+    .flatMap(([k, arr, name]) => mineOnly(arr).map((t) => ({ kind: 'miss', what: k, name, text: t, ...(atOf(t) ? { at: atOf(t) } : {}) }))),
+]
+const missN = openItems.length - guessEdges.length, surePct = myEdges.length ? `${Math.floor(((myEdges.length - guessEdges.length) / myEdges.length) * 1000) / 10}%` : "해당 없음" // 내림: 추정이 하나라도 있으면 100%로 보이지 않게
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
 const today = localDate()
 const secs = ((Date.now() - t0) / 1000).toFixed(1)
@@ -1027,6 +1064,7 @@ const rows = myMenus.map((m) => {
 })
 const list = (title, arr, max = 200) => `## ${title} (${arr.length}건)\n\n${arr.length ? arr.slice(0, max).map((x) => `- ${x}`).join('\n') + (arr.length > max ? `\n- … 외 ${arr.length - max}건` : '') : '없음'}\n`
 const scopeText = hasScope ? Object.entries(scope).map(([a, ps]) => ps.map((p) => `${a}:${p || '(전체)'}`).join(', ')).join(', ') : '전체 (담당 범위를 지정하지 않음)'
+fs.writeFileSync(path.join(root, 'data/skeleton-open.json'), JSON.stringify(openItems, null, 2) + '\n')
 fs.writeFileSync(path.join(root, 'data/skeleton-report.md'), `# 뼈대 추출 결과
 
 - 추출일: ${today}
@@ -1064,6 +1102,17 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 | 방향을 정하지 못한 것 | ${relations.filter((r) => r.dir === 'unknown').length} — 기본 키 정보(data/raw/columns.csv)가 있으면 줄어든다 |
 | DB에서 뽑아 넣은 목록 | 컬럼 ${Object.keys(rawDb.columns).length}개 테이블, 테이블 설명 ${Object.keys(rawDb.tables).length}개, FK ${rawDb.fks.length}개 — 뽑는 쿼리는 \`sql/\` 폴더에 있다 |
 
+## 연결의 등급
+
+도구가 연결마다 등급을 매긴다. 사람이 볼 것은 "추정"과 "잇지 못한 곳"뿐이다. 목록은 \`data/skeleton-open.json\`에 있고, 그림의 [데이터 점검]에 나온다.
+
+| 등급 | 수 | 뜻 |
+|---|---|---|
+| 확실 | ${myEdges.length - guessEdges.length} (${surePct}) | 호출 형태를 읽었고 양 끝이 하나로 정해졌다. 확인할 필요가 없다 |
+| 추정 | ${guessEdges.length} | 이었지만 다른 답이 있을 수 있다. 이유가 함께 적힌다 |
+| 잇지 못한 곳 | ${missN} | 호출은 보이는데 상대를 찾지 못했다. 그 줄이 함께 적힌다 |
+
+${guessEdges.length ? '추정의 이유별 수:\n\n' + Object.entries(guessEdges.reduce((a, e) => { const k = whyKind(e.why); a[k] = (a[k] ?? 0) + 1; return a }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `- ${k}: ${v}`).join('\n') + '\n' : ''}
 ## 화면→API 연결의 근거
 
 | 항목 | 값 |
@@ -1141,4 +1190,5 @@ if (warns.length) console.log(`\n경고 ${warns.length}건:\n` + warns.map((w) =
 if (infos.length) console.log(`알림 ${infos.length}건:\n` + infos.map((w) => '- ' + w.replace(/\*\*/g, '').replace(/`/g, '')).join('\n') + '\n')
 console.log(`화면→API 연결 ${myCalls.length}개 (호출을 읽음 ${myCalls.length - looseCalls.length}, 주소 문자열로 추정 ${looseCalls.length})`)
 console.log(`테이블 관계 ${relations.length}개 (조인에서 ${relations.filter((r) => r.basis !== 'db').length}, DB 선언 ${relations.filter((r) => r.basis !== 'join').length})`)
+console.log(`연결 등급: 확실 ${myEdges.length - guessEdges.length} (${surePct}), 추정 ${guessEdges.length}, 잇지 못한 곳 ${missN}`)
 console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-relations.csv, data/skeleton-report.md')

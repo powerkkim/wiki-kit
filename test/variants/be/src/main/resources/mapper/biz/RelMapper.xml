@@ -89,4 +89,8 @@
     <selectKey keyProperty="id" order="AFTER" resultType="long">SELECT LAST_INSERT_ID()</selectKey>
     insert into TB_KEY_T (A, B) values (#{a}, #{b})
   </insert>
+  <!-- ${} 가 조건에만 있다: 테이블은 다 보인다 -->
+  <select id="dynWhere">SELECT A FROM TB_DYN_FIX WHERE ${cond} ORDER BY ${sort}</select>
+  <!-- ${} 가 테이블 자리에 있다: 테이블을 다 알 수 없다 -->
+  <select id="dynTable">SELECT A FROM TB_DYN_${ym} WHERE A = #{a}</select>
 </mapper>

@@ -265,6 +265,7 @@ function buildPage(menu, state) {
   if (!state) todo.push('버튼과 동작, 권한 검사, 업무 규칙, 목적: 모델에게 묻지 않았다 (wiki-agent start 로 시작한다)')
   else if (pending) todo.push(`모델에게 물을 질문이 ${pending}개 남아 있다 (wiki-agent next 또는 run)`)
   const flow = m.apis.map((x) => row(actOf(x.a.id).join(', ') || '확인 필요', [...new Set(x.callers.map((e) => byId.get(e.from).name))].join(', '), short(x.a.id) + outTag(x.a), x.sv.map(short).join(' → ') || '없음', x.sq.map(short).join(', ') || '없음', tbCell(x.tb)))
+  for (const e of m.ch.filter((e) => e.why && !e.manual)) todo.push(`추정 연결: ${short(e.from)} → ${short(e.to)} — ${e.why} ${cite(e.at ?? e.source)}`) // 도구가 확실하다고 본 연결은 적지 않는다
   if (m.apis.some((x) => !actOf(x.a.id).length)) todo.push('흐름 요약의 "동작"이 확인 필요인 API: 어느 버튼에서 부르는지 확인하지 못했다')
   const screenRows = [
     ...main.map((s) => row('메인 화면', s.self ? s.self.split(':')[1] : s.name, cite(s.source))),

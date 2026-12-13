@@ -15,3 +15,5 @@ export const oddNone = () => invoke(`${BASE2}/nothing`);
 export const oddCat = () => exec('PUT', BASE2 + '/edit');
 // 앞에 붙은 것이 접두어로 보이지 않으면 뒤쪽이 같아도 잇지 않는다
 export const oddFar = () => invoke('/other/mod/api/biz/b/dup/save');
+// 도구가 모르는 호출 형태인데 그 주소의 API가 둘이다(방식만 다름): 어느 것인지 가리지 못해 둘 다 잇고 추정으로 둔다
+export const oddTwo = () => invoke('/api/biz/g/two');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.9</title>
+<title>업무 아틀라스 v0.10</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -113,6 +113,8 @@
   .dim { opacity: 0.16; }
   .edge { fill: none; stroke-width: 1.5; }
   .edge.cand { stroke-dasharray: 5 4; }
+  .why { font-size: 11.5px; color: var(--write); padding: 0 6px 6px 26px; line-height: 1.4; }
+  .grade { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; } .grade .big { font-size: 28px; font-weight: 700; line-height: 1; } .grade .bar { flex: 1; min-width: 160px; height: 10px; border-radius: 5px; background: var(--write); overflow: hidden; } .grade .bar i { display: block; height: 100%; background: var(--read); } .grade .g { font-size: 12px; color: var(--sub); } .grade .g b { font-size: 16px; color: var(--ink); margin-right: 4px; }
   .edge.hl { stroke-width: 2.6; }
   #right h2 { font-size: 15px; margin: 0 0 2px; word-break: break-all; }
   #right .type { font-size: 12px; font-weight: 600; }
@@ -196,7 +198,7 @@
 </head>
 <body>
 <nav id="nav" aria-label="메뉴">
-  <h1>업무 아틀라스<small>v0.9</small></h1>
+  <h1>업무 아틀라스<small>v0.10</small></h1>
   <div class="sub" id="navSub"></div>
   <input id="gq" type="search" placeholder="전체에서 찾기" aria-label="전체에서 찾기">
   <div id="navList"></div>
@@ -208,8 +210,8 @@
     <span><i style="border-color:var(--call)"></i>호출·열기</span>
     <span><i style="border-color:var(--read)"></i>조회</span>
     <span><i style="border-color:var(--write)"></i>변경</span>
-    <span><i style="border-color:var(--call)"></i>실선: 확인됨</span>
-    <span><i class="dash" style="border-color:var(--call)"></i>점선: 후보</span>
+    <span><i style="border-color:var(--call)"></i>실선: 확실</span>
+    <span><i class="dash" style="border-color:var(--call)"></i>점선: 추정</span>
     <span id="outLegend"><span class="tag">밖</span> 담당 범위 밖</span>
     <button class="btn" id="bEdit" title="틀린 연결을 끊고, 빠진 연결을 잇고, 추정 연결을 맞다고 확인한다">고치기</button>
     <button class="btn" id="bTheme" title="밝게/어둡게 전환">밝게/어둡게</button>
@@ -316,7 +318,7 @@ function applyEdits() {
     if (has.has(g.op + '|' + ek(g))) continue
     if (g.op === 'cut') m.set(ek(g), { ...(g.edge || {}), from: g.from, to: g.to, type: g.type, source: (g.edge && g.edge.source) || '', verified: false })
     else if (g.op === 'add') { if (m.get(ek(g))?.manual === 'add') m.delete(ek(g)) }
-    else { const e = m.get(ek(g)); if (e && e.manual === 'ok') { delete e.manual; e.loose = true } }
+    else { const e = m.get(ek(g)); if (e && e.manual === 'ok') { delete e.manual; if (/주소 문자열/.test(e.why || '') || !e.why) e.loose = true } }
   }
   for (const ed of EDITS) {
     const k = ek(ed), cur = m.get(k)
@@ -360,7 +362,7 @@ function drawList() {
     const c = n.type === 'table' ? [...fullAnc(n.id)].filter((x) => isType(x, 'menu')).length + ' 메뉴'
       : n.type === 'menu' ? [...fullDesc(n.id)].filter((x) => isType(x, 'table')).length + ' 테이블'
       : n.type === 'screen' && compCount(n.id) ? '조각 ' + compCount(n.id) : ''
-    return `<button class="item${n.id === root ? ' on' : ''}${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${n.verified ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${c}</span></button>`
+    return `<button class="item${n.id === root ? ' on' : ''}${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot v" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${c}</span></button>`
   }).join('') + (rows.length > MAX ? `<div class="more">${rows.length - MAX}개 더 있다. 이름으로 좁힌다.</div>` : '') + (rows.length ? '' : '<div class="more">없음</div>')
 }
 $('tabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; drawTabs(); drawList() } }
@@ -448,13 +450,13 @@ function draw() {
     let d
     if (a.x === b.x) { const x0 = a.x, y1 = a.y + H / 2, y2 = b.y + H / 2; d = `M${x0},${y1} C${x0 - 30},${y1} ${x0 - 30},${y2} ${x0},${y2}` }
     else { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}` }
-    const note = [e.loose ? '주소 문자열로 추정' : '', e.indirect ? '스토어·컴포저블 경유' : '', e.folded ? `컴포넌트 ${label(byId.get(e.folded))} 에서` : ''].filter(Boolean).join(', ')
-    eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${note ? ' (' + esc(note) + ')' : ''} · ${esc(e.source)}</title></path>`
+    const note = [isGuess(e) ? '추정: ' + e.why : e.loose ? '주소 문자열로 이음' : '', e.indirect ? '스토어·컴포저블 경유' : '', e.folded ? `컴포넌트 ${label(byId.get(e.folded))} 에서` : ''].filter(Boolean).join(', ')
+    eh += `<path class="edge${isGuess(e) ? ' cand' : ''}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${note ? ' (' + esc(note) + ')' : ''} · ${esc(e.source)}</title></path>`
   }
   for (const [x, p] of pos) {
     if (p.more) { nh += `<g class="node more" transform="translate(${p.x},${p.y})"><rect width="${W}" height="${H}"></rect><text x="10" y="19">… 외 ${p.more}개 (목록에서 고른다)</text></g>`; continue }
     const n = byId.get(x), cc = !expanded && n.type === 'screen' ? compCount(x) : 0
-    nh += `<g class="node${n.verified ? '' : ' cand'}${x === root ? ' root' : ''}${n.outside ? ' out' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n), cc ? 17 : 23))}${cc ? `<tspan fill="${css('sub')}" font-size="11">  조각 ${cc}</tspan>` : ''}</text><title>${esc(n.id)}</title></g>`
+    nh += `<g class="node${x === root ? ' root' : ''}${n.outside ? ' out' : ''}" data-id="${esc(x)}" transform="translate(${p.x},${p.y})" tabindex="0"><rect width="${W}" height="${H}" stroke="${css(n.type)}"></rect><text x="10" y="19">${esc(clip(label(n), cc ? 17 : 23))}${cc ? `<tspan fill="${css('sub')}" font-size="11">  조각 ${cc}</tspan>` : ''}</text><title>${esc(n.id)}</title></g>`
   }
   $('edges').innerHTML = eh; $('nodes').innerHTML = nh
   $('hint').style.display = 'none'
@@ -505,12 +507,14 @@ $('bIn').onclick = () => zoom(1.25); $('bOut').onclick = () => zoom(0.8); $('bFi
 window.addEventListener('resize', fit)
 
 // ---------- 오른쪽 정보 ----------
-const item = (n, right = '', v = n.verified) => `<button class="item${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${v ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${right}</span></button>`
+const isGuess = (e) => !!e.why && !e.manual // 도구가 이었지만 다른 답이 있을 수 있는 연결. 그 밖의 연결은 확실
+const item = (n, right = '', v = true) => `<button class="item${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${v ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${right}</span></button>`
 function rel(title, es, key) {
   if (!es.length) return ''
   const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
-  const tag = (e) => (kind[e.type] || e.type) + (e.loose ? ' · 추정' : '') + (e.manual === 'add' ? ' · 사람이 이음' : e.manual === 'ok' ? ' · 사람이 확인' : '') + (e.indirect ? ' · 간접' : '')
-  const row = (e) => !editing ? item(byId.get(e[key]), tag(e), e.verified) : `<div class="relrow">${item(byId.get(e[key]), tag(e), e.verified)}${e.loose ? `<button class="mini" data-eok="${esc(ek(e))}" title="이 추정 연결이 맞다고 확인한다">확인</button>` : ''}<button class="mini cut" data-ecut="${esc(ek(e))}" title="이 연결을 끊는다">끊기</button></div>`
+  const tag = (e) => (kind[e.type] || e.type) + (isGuess(e) ? ' · 추정' : '') + (e.manual === 'add' ? ' · 사람이 이음' : e.manual === 'ok' ? ' · 사람이 확인' : '') + (e.indirect ? ' · 간접' : '')
+  const why = (e) => (isGuess(e) ? `<div class="why">추정 이유: ${esc(e.why)}</div>` : '')
+  const row = (e) => !editing ? item(byId.get(e[key]), tag(e), !isGuess(e)) + why(e) : `<div class="relrow">${item(byId.get(e[key]), tag(e), !isGuess(e))}${isGuess(e) ? `<button class="mini" data-eok="${esc(ek(e))}" title="이 추정 연결이 맞다고 확인한다">확인</button>` : ''}<button class="mini cut" data-ecut="${esc(ek(e))}" title="이 연결을 끊는다">끊기</button></div>${why(e)}`
   return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map(row).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
 }
 function tree(id) { // 컴포넌트 트리 (들여쓰기)
@@ -528,7 +532,7 @@ function tree(id) { // 컴포넌트 트리 (들여쓰기)
 }
 function detail(id) {
   const n = byId.get(id); if (!n) return
-  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '자동 추출 후보'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}</div><h2>${esc(label(n))}</h2>`
+  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '소스에서 추출'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}</div><h2>${esc(label(n))}</h2>`
   if (n.route) h += `<div class="empty">화면 주소 ${esc(n.route)}</div>`
   h += `<h3>출처</h3><code class="src">${esc(n.source)}</code>`
   if (n.page) h += `<h3>위키 페이지</h3>` + (PAGES[n.page] ? `<button class="btn" data-page="${esc(n.page)}">페이지 읽기 — ${esc(n.page)}</button>` : `<span class="empty">${esc(n.page)} (내용이 담기지 않았다)</span>`)
@@ -563,7 +567,7 @@ function edit(op, k) {
   const cur = D.edges.find(same)
   if (op === 'cut') {
     if (EDITS.some((e) => e.op === 'add' && same(e)) && cur?.manual === 'add') EDITS = EDITS.filter((e) => !same(e)) // 내가 이은 것을 끊으면 이은 것만 취소한다
-    else { EDITS = EDITS.filter((e) => !same(e)); EDITS.push({ op: 'cut', ...x, edge: cur ? { source: cur.source, ...(cur.fn ? { fn: cur.fn } : {}), ...(cur.loose ? { loose: true } : {}), ...(cur.indirect ? { indirect: true } : {}), ...(cur.at ? { at: cur.at } : {}) } : {} }) }
+    else { EDITS = EDITS.filter((e) => !same(e)); EDITS.push({ op: 'cut', ...x, edge: cur ? { source: cur.source, ...(cur.fn ? { fn: cur.fn } : {}), ...(cur.loose ? { loose: true } : {}), ...(cur.why ? { why: cur.why } : {}), ...(cur.indirect ? { indirect: true } : {}), ...(cur.at ? { at: cur.at } : {}) } : {} }) }
   } else if (op === 'ok') { if (!EDITS.some((e) => e.op === 'ok' && same(e))) EDITS.push({ op: 'ok', ...x }) }
   else if (op === 'add') { EDITS = EDITS.filter((e) => !(e.op === 'cut' && same(e))); if (!cur && !EDITS.some((e) => e.op === 'add' && same(e))) EDITS.push({ op: 'add', ...x }) }
   changed()
@@ -764,7 +768,7 @@ function flowView(mid) {
   const OPEN_MAX = 12 // 이보다 많으면 접어서 시작한다
   const card = (x, i, arr) => `<details class="card${x.writes.length ? '' : ' ro'}"${arr.length <= OPEN_MAX ? ' open' : ''}><summary class="chead">${x.writes.length ? '<span class="op upd">변경</span>' : '<span class="op sel">조회</span>'}<b>${esc(label(x.a))}</b>${outTag(x.a)}<span class="sub">${x.callers.length ? '부르는 곳: ' + x.callers.slice(0, 8).map((c) => esc(label(c))).join(', ') + (x.callers.length > 8 ? ` 외 ${x.callers.length - 8}` : '') + ' · ' : ''}SQL ${x.steps.filter((s) => s.n.type === 'sql').length}</span></summary><ol class="steps">${x.steps.map((s) => {
     const pad = `style="margin-left:${s.depth * 20}px"`
-    if (s.n.type !== 'sql') return `<li ${pad}><span class="arrow">↳</span><span class="dot${s.n.verified ? ' v' : ''}" style="color:${css(s.n.type)}"></span><span class="nm">${esc(label(s.n))}</span>${outTag(s.n)}</li>`
+    if (s.n.type !== 'sql') return `<li ${pad}><span class="arrow">↳</span><span class="dot v" style="color:${css(s.n.type)}"></span><span class="nm">${esc(label(s.n))}</span>${outTag(s.n)}</li>`
     const ts = tablesOfSql(s.n.id).sort((a, b) => (a.type === 'writes' ? 0 : 1) - (b.type === 'writes' ? 0 : 1))
     return `<li class="sqlrow" ${pad}>${opBadge(s.n)}<span class="nm">${esc(label(s.n))}</span>${s.n.dynamic ? '<span class="tag" title="조건에 따라 문장이 달라진다 (if, foreach, ${})">조건부</span>' : ''}${outTag(s.n)}<span class="arrow">→</span>${ts.map((e) => { const t = byId.get(e.to), c = s.n.cols?.[t.name] || {}; return `<span>${go(t, '', 'impact')} ${(c.w || []).map((k) => `<span class="chip w">${esc(k)}</span>`).join('')}${(c.r || []).slice(0, 12).map((k) => `<span class="chip r">${esc(k)}</span>`).join('')}</span>` }).join(' ') || '<span class="empty">테이블을 찾지 못했다</span>'}</li>`
   }).join('') || '<li class="empty">서비스나 SQL로 이어지는 연결을 찾지 못했다</li>'}</ol></details>`
@@ -890,10 +894,12 @@ function stat(id) { // 이 항목에서 닿는 것 / 이 항목을 쓰는 것의
   const v = { apis: c(d, 'api'), sqls: c(d, 'sql'), tables: c(d, 'table'), comps: c(d, 'component'), screens: c(a, 'screen'), menus: c(a, 'menu'), byApi: c(a, 'api'), bySql: c(a, 'sql') }
   statMemo.set(id, v); return v
 }
+const myEdges = () => D.edges.filter((e) => e.type !== 'grants' && byId.has(e.from) && byId.has(e.to) && !byId.get(e.from).outside)
 const checks = () => { // 점검: 도구가 끝까지 잇지 못했거나 확신이 약한 것
   const m = (t) => mineOf(t)
   return [
-    ['loose', '주소 문자열로 추정한 연결', '호출 형태를 읽지 못해 주소만으로 이었다. 맞으면 [확인], 틀리면 [끊기].', D.edges.filter((e) => e.loose && byId.has(e.from) && !byId.get(e.from).outside)],
+    ['guess', '추정 연결', '도구가 이었지만 다른 답이 있을 수 있는 연결이다. 이유가 함께 적혀 있다. [고치기]를 켜고 맞으면 [확인], 틀리면 [끊기].', myEdges().filter(isGuess)],
+    ['miss', '잇지 못한 호출', '호출은 보이는데 상대를 찾지 못한 곳이다. 그 줄이 함께 적혀 있다.', D.open || []],
     ['noApi', 'API를 찾지 못한 화면', '화면이 부르는 API가 하나도 이어지지 않았다. 조회만 하는 화면이 아니라면 빠진 것이다.', m('screen').filter((n) => !stat(n.id).apis)],
     ['noSql', 'SQL까지 가지 못한 API', '서비스나 SQL로 이어지지 않았다.', m('api').filter((n) => !stat(n.id).sqls)],
     ['noTable', '테이블을 찾지 못한 SQL', '조립하는 문장이거나 도구가 읽지 못한 형태다.', m('sql').filter((n) => !stat(n.id).tables)],
@@ -939,15 +945,16 @@ const CAT = {
   dash() {
     const ck = checks(), cl = cleans(), pages = Object.keys(PAGES).filter((p) => p.startsWith('menus/')).length
     const top = mineOf('table').map((t) => [t, stat(t.id)]).sort((a, b) => b[1].screens - a[1].screens || b[1].bySql - a[1].bySql).slice(0, 8)
-    const looseN = ck[0][3].length
+    const all = myEdges().length, gN = ck[0][3].length, mN = ck[1][3].length, sure = all - gN, pctS = all ? Math.floor((sure / all) * 1000) / 10 : 0
     return `<h2>${esc(D.title || '업무 아틀라스')} — 분석 현황</h2><p class="lead">메뉴부터 테이블까지 이은 결과다. 왼쪽 메뉴에서 목록을 고르고, 목록의 항목을 누르면 그 항목을 가운데 둔 연결 맵이 열린다. 생성 ${esc(D.generated)}</p>
     <div class="cards">${[['menus', '메뉴', 'menu'], ['tree', '화면', 'screen'], ['apis', 'API', 'api'], ['graph', '서비스', 'service'], ['sqls', 'SQL', 'sql'], ['tables', '테이블', 'table']].map(([k, name, t]) => `<button class="card" data-nav="${k}"><div class="k">${name}</div><div class="v">${mineOf(t).length}</div></button>`).join('')}<button class="card" data-nav="pages"><div class="k">위키 페이지</div><div class="v">${pages}</div></button></div>
+    <div class="box"><h3>연결의 등급 <small>도구가 매긴다. 확실한 연결은 확인할 필요가 없다</small></h3><div class="grade"><div><div class="big">${pctS}%</div><div class="g">확실</div></div><div class="bar"><i style="width:${pctS}%"></i></div><div class="g"><b>${sure}</b>확실</div><button class="lk g" data-nav="check" data-sec="guess"><b>${gN}</b>추정</button><button class="lk g" data-nav="check" data-sec="miss"><b>${mN}</b>잇지 못한 호출</button></div></div>
     <div class="two"><div>
-      <div class="box"><h3>먼저 볼 것 <small>도구가 끝까지 잇지 못했거나 확신이 약한 것</small></h3>${ck.map(([k, name, d, list]) => `<button class="chk${list.length ? '' : ' zero'}" data-nav="check" data-sec="${k}"><span>${name}<span class="d">${d}</span></span><b>${list.length}</b></button>`).join('')}</div>
+      <div class="box"><h3>먼저 볼 것 <small>사람이 볼 것은 이것뿐이다</small></h3>${ck.map(([k, name, d, list]) => `<button class="chk${list.length ? '' : ' zero'}" data-nav="check" data-sec="${k}"><span>${name}<span class="d">${d}</span></span><b>${list.length}</b></button>`).join('')}</div>
       <div class="box"><h3>정리 후보 <small>쓰는 곳이 보이지 않는 것</small></h3>${cl.map(([k, name, d, list]) => `<button class="chk${list.length ? '' : ' zero'}" data-nav="clean" data-sec="${k}"><span>${name}${d ? `<span class="d">${d}</span>` : ''}</span><b>${list.length}</b></button>`).join('')}</div>
     </div><div>
       <div class="box"><h3>영향 범위가 큰 테이블 <small>바꾸면 영향받는 화면 수</small></h3><table class="ct"><thead><tr><th>테이블</th><th class="num">화면</th><th class="num">SQL</th><th></th></tr></thead><tbody>${top.map(([t, v]) => `<tr><td>${open(t, 'impact')}${(D.tables || {})[t.name] ? `<div class="s">${esc(D.tables[t.name])}</div>` : ''}</td><td class="num">${v.screens}</td><td class="num">${v.bySql}</td><td class="act">${jump(t, 'impact', '영향도')} ${jump(t, 'erd', '테이블 맵')}</td></tr>`).join('') || '<tr><td class="s">테이블이 없다</td></tr>'}</tbody></table></div>
-      <div class="box"><h3>고치기 <small>틀린 연결은 끊고, 빠진 연결은 잇는다</small></h3><button class="chk${EDITS.length ? '' : ' zero'}" data-nav="edits"><span>지금까지 고친 것<span class="d">끊음·이음·확인. 다시 뽑아도 유지된다.</span></span><b>${EDITS.length}</b></button><button class="chk${looseN ? '' : ' zero'}" data-nav="check" data-sec="loose"><span>확인을 기다리는 추정 연결</span><b>${looseN}</b></button></div>
+      <div class="box"><h3>고치기 <small>틀린 연결은 끊고, 빠진 연결은 잇는다</small></h3><button class="chk${EDITS.length ? '' : ' zero'}" data-nav="edits"><span>지금까지 고친 것<span class="d">끊음·이음·확인. 다시 뽑아도 유지된다.</span></span><b>${EDITS.length}</b></button><button class="chk${gN ? '' : ' zero'}" data-nav="check" data-sec="loose"><span>확인을 기다리는 추정 연결</span><b>${gN}</b></button></div>
     </div></div>`
   },
   menus() {
@@ -973,7 +980,8 @@ const CAT = {
   check(sec) {
     const ck = checks(), cur = ck.find((x) => x[0] === (sec || catSec)) || ck.find((x) => x[3].length) || ck[0]; catSec = cur[0]
     const tabs = `<div class="tabs" style="margin-bottom:12px">${ck.map(([k, name, , list]) => `<button data-sec="${k}" aria-pressed="${k === cur[0]}">${name} ${list.length}</button>`).join('')}</div><p class="lead">${cur[2]}</p>`
-    if (cur[0] === 'loose') return listView('데이터 점검', '도구가 끝까지 잇지 못했거나 확신이 약한 것이다. 같은 형태가 여러 번 나오면 하나씩 고치지 말고 그 형태를 보고한다.', ['화면', '함수', 'API', '근거', ''], cur[3].map((e) => { const a = byId.get(e.from), b = byId.get(e.to); return { q: `${a.name} ${e.fn || ''} ${b.id}`, h: [open(a), `<span class="s">${esc(e.fn ? e.fn + '()' : '')}</span>`, open(b), `<span class="s">${esc(e.at || e.source || '')}</span>`, `<button class="mini" data-eok="${esc(ek(e))}">확인</button> <button class="mini cut" data-ecut="${esc(ek(e))}">끊기</button>`] } }), tabs)
+    if (cur[0] === 'guess') return listView('데이터 점검', '확실한 연결은 여기에 나오지 않는다. 같은 이유가 여러 번 나오면 하나씩 고치지 말고 그 형태를 보고한다.', ['에서', '로', '추정 이유', '근거', ''], cur[3].map((e) => { const a = byId.get(e.from), b = byId.get(e.to); return { q: `${label(a)} ${label(b)} ${e.why}`, h: [open(a), open(b), `<span class="s">${esc(e.why)}</span>`, `<span class="s">${esc(e.at || e.source || '')}</span>`, `<button class="mini" data-eok="${esc(ek(e))}">확인</button> <button class="mini cut" data-ecut="${esc(ek(e))}">끊기</button>`] } }), tabs)
+    if (cur[0] === 'miss') return listView('데이터 점검', '호출은 보이는데 상대를 찾지 못한 곳이다. 출처의 줄을 보고, 이어야 하면 그 화면이나 API를 열어 [고치기]의 "여기서 잇기"로 잇는다.', ['종류', '내용'], cur[3].map((o) => ({ g: o.name, q: `${o.name} ${o.text}`, h: [`<span class="s">${esc(o.name)}</span>`, esc(o.text)] })), tabs)
     return listView('데이터 점검', '도구가 끝까지 잇지 못했거나 확신이 약한 것이다. 항목을 열어 [고치기]의 "여기서 잇기"로 빠진 연결을 잇는다.', ['항목', '출처', ''], cur[3].map((n) => ({ q: `${label(n)} ${n.id}`, h: [dot(n) + open(n), `<span class="s">${esc(n.source || '')}</span>`, jump(n, 'graph', '열어서 잇기')] })), tabs)
   },
   clean(sec) {

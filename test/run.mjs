@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-kit-test-'))
+if (process.env.KEEP) console.log("임시 폴더:", tmp)
 let fail = 0, pass = 0
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.log('  ✗ ' + msg) } }
 const run = (cwd, args) => { try { return { code: 0, out: execFileSync(process.execPath, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } } catch (e) { return { code: e.status ?? 1, out: String(e.stdout ?? '') + String(e.stderr ?? '') } } }
@@ -31,7 +32,7 @@ const CASES = [
       'DeliveryListPage.vue>api:POST /api/shop/delivery/getDeliveryList', 'ShopOrderListPage.vue>component:modules/shop/order/components/OrderStatusRenderer.vue', 'service:ShopOrderService.saveOrder>service:ShopOrderTxService.saveOrderTx'],
     not: ['ShopOrderListPage.vue>api:POST /api/shop/order/saveOrder', 'ShopOrderEditPage.vue>api:POST /api/shop/order/deleteOrder'] },
   { name: 'variants (여러 작성 방식)', fe: 'test/variants/fe', be: 'test/variants/be', scope: [['FE', 'src/modules/biz'], ['BE', 'src/main/java/com/x/biz'], ['BE', 'src/main/resources/mapper/biz']],
-    menus: 6, menuNames: ['에이 목록', 'bList', 'cList', 'dList', 'e/EOrphanPage', '재고 화면'], context: '에이 목록',
+    menus: 7, menuNames: ['에이 목록', 'bList', 'cList', 'dList', 'e/EOrphanPage', '재고 화면', 'g/GPage'], context: '에이 목록',
     noRoute: ['menu:@modules/biz/e/views/EOrphanPage>screen:modules/biz/e/views/EOrphanPage.vue', 'menu:@modules/biz/e/views/stock>screen:modules/biz/e/views/stock/index.vue'],
     has: ['menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'menu:/biz/b>screen:modules/biz/b/views/BPopup.vue', 'menu:/biz/c>screen:modules/biz/c/views/CDetailPage.vue', 'menu:/biz/d>screen:modules/biz/d/views/DListPage.vue',
       'AListPage.vue>api:POST /api/biz/a/getList', 'AListPage.vue>component:modules/biz/a/components/AGrid.vue', 'AGrid.vue>component:modules/biz/a/components/ARenderer.vue',
@@ -41,8 +42,16 @@ const CASES = [
     joins: ['TB_CUST.ID=TB_ORD.CUST_ID', 'TB_ORD.ID=TB_ORD_ITEM.ORD_ID', 'TB_DEPT.DEPT_CD=TB_ORD.DEPT_CD', 'TB_FILE.FILE_GRP_ID=TB_ORD.FILE_GRP_ID', 'TB_CUST.GRADE_CD=TB_GRADE.CD', 'TB_MEMO.CUST_ID=TB_VIP.ID',
       'TB_ORD.REG_ID=TB_USER.USER_ID', 'TB_CODE.CD=TB_ORD.ST', 'TB_CODE.GRP=TB_ORD.KIND', 'TB_DEPT.DEPT_CD=TB_DEPT.UP_DEPT_CD', 'TB_ORD.ID=TB_SHIP.ORD_ID', 'TB_ORD.ID=TB_PAY.ORD_ID',
       'TB_REF.XA_ID=TB_XA.ID', 'TB_REF.XB_ID=TB_XB.ID', 'TB_MAIN.ID=TB_SUB.MAIN_ID', 'TB_NAME.ID=TB_SUB.NAME_ID', 'TB_ORD.ID=TB_TAG.ORD_ID', 'TB_CD_A.ID=TB_CD_B.A_ID', 'TB_MG_S.T_ID=TB_MG_T.ID', 'TB_UP_A.B_ID=TB_UP_B.ID', 'TB_UP_C.ID=TB_UP_D.C_ID', 'TB_NA_A.B_ID=TB_NA_B.ID', 'TB_NA_S.T_ID=TB_NA_T.ID'],
-    loose: ['EOrphanPage.vue>api:POST /api/biz/a/getList', 'EOrphanPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/a/getDetail/{id}', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove', 'EOrphanPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:PUT /api/biz/c/edit'],
+    loose: ['EOrphanPage.vue>api:POST /api/biz/a/getList', 'EOrphanPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/a/getDetail/{id}', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove', 'EOrphanPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:PUT /api/biz/c/edit', 'EOrphanPage.vue>api:GET /api/biz/g/two', 'EOrphanPage.vue>api:POST /api/biz/g/two'],
     looseNot: ['CListPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/c/list', 'AListPage.vue>api:POST /api/biz/a/getList'],
+    // 등급: 양 끝이 하나로 정해진 연결은 확실, 아니면 이유와 함께 추정
+    guess: ['api:GET /api/biz/g/pay>service:PayGate.pay=구현 클래스가 2개', 'service:OverSvc.calc>sql:BizMapper.updateOne=이름이 같고 하는 일이 다름',
+      'GPage.vue>api:GET /api/biz/g/odd=주소의 뒷부분만 같다', 'EOrphanPage.vue>api:GET /api/biz/g/two=주소 문자열만 보고', 'EOrphanPage.vue>api:POST /api/biz/g/two=주소 문자열만 보고',
+      'service:PayGate.pay>sql:BizMapper.selectList=구현 클래스가 2개', 'service:PayGate.pay>sql:BizMapper.updateOne=구현 클래스가 2개'],
+    srcOf: ['service:PayGate.pay=PayGate.java'],
+    sure: ['api:GET /api/biz/g/one>service:OneGate.run', 'api:GET /api/biz/g/over>service:OverSvc.calc', 'service:OverSvc.same>sql:BizMapper.selectList', 'service:OverSvc.calc>sql:BizMapper.selectList', 'GPage.vue>api:GET /api/biz/g/pay', 'GPage.vue>api:GET /api/biz/g/one', 'GPage.vue>api:GET /api/biz/g/over', 'GPage.vue>api:GET /api/biz/g/same', 'EOrphanPage.vue>api:POST /api/biz/a/save',
+      'AListPage.vue>api:POST /api/biz/a/getList', 'menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'service:BizService.list>sql:BizMapper.selectList'],
+    open: ['RelMapper.dynTable', '2개라 고르지 못했다'], openNot: ['RelMapper.dynWhere'],
     ops: ['RelMapper.insKey=insert', 'RelMapper.mergeUsing=merge', 'RelMapper.ansi=select'],
     fns: ['CListPage.vue>api:GET /api/biz/b/list=wrapB', 'CListPage.vue>api:POST /api/biz/b/dup/save=delWrap', 'CListPage.vue>api:POST /api/biz/a/getList=saveOrUpdate', 'CListPage.vue>api:POST /api/biz/c/avatar=exp'],
     tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
@@ -84,12 +93,22 @@ for (const crlf of [false, true]) {
     for (const x of c.idNot ?? []) ok(!N.some((n) => n.id === x), `틀(레이아웃)이나 앱 파일은 화면 항목이 아니다: ${x}`)
     for (const h of c.has) ok(edge(h), `연결이 있어야 한다: ${h}`)
     const edgeOf = (h) => { const [f, to] = h.split('>'); return E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to) }
+    for (const x of c.guess ?? []) { const [h, w] = x.split('='); ok(edgeOf(h)?.why?.includes(w), `추정 등급과 이유가 붙어야 한다: ${x} (지금: ${edgeOf(h) ? edgeOf(h).why ?? '확실' : '연결 없음'})`) }
+    for (const x of c.srcOf ?? []) { const [id, f] = x.split('='); ok(N.find((n) => n.id === id)?.source.includes(f), `구현이 여럿인 서비스의 출처는 인터페이스여야 한다: ${x} (지금: ${N.find((n) => n.id === id)?.source})`) }
+    for (const h of c.sure ?? []) ok(edgeOf(h) && !edgeOf(h).why, `확실한 연결에는 추정 이유가 없어야 한다: ${h} (지금: ${edgeOf(h) ? edgeOf(h).why : '연결 없음'})`)
+    if (c.guess) {
+      const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')), g = E.filter((e) => e.why && !e.manual && !N.find((n) => n.id === e.from)?.outside)
+      ok(open.filter((o) => o.kind === 'guess').length === g.length && open.filter((o) => o.kind === 'guess').every((o) => o.why && o.at && o.from && o.to), '미결 목록의 추정 연결 수가 뼈대와 다르거나 이유·위치가 빠졌다')
+      for (const w of c.open ?? []) ok(open.some((o) => o.kind === 'miss' && o.text.includes(w) && o.at), `미결 목록에 잇지 못한 곳이 위치와 함께 있어야 한다: ${w}`)
+      for (const w of c.openNot ?? []) ok(!open.some((o) => (o.text ?? '').includes(w)), `미결 목록에 없어야 한다: ${w}`)
+      ok(new RegExp(`\\| 추정 \\| ${g.length} \\|`).test(rep) && /\| 확실 \| \d+ \(\d+(\.\d)?%\)/.test(rep), '보고서에 등급별 수가 없다')
+    }
     for (const h of c.loose ?? []) ok(edgeOf(h)?.loose === true, `호출 형태를 몰라도 주소 문자열로 이어져야 한다 (추정 표시): ${h} (지금: ${edgeOf(h) ? '추정 표시 없음' : '연결 없음'})`)
     for (const h of c.looseNot ?? []) ok(edgeOf(h) && !edgeOf(h).loose, `정밀하게 읽은 연결은 추정 표시가 없어야 한다: ${h}`)
     if (c.loose) ok(new RegExp(`주소 문자열로 이은 연결 \\| ${c.loose.length}`).test(rep), '보고서에 주소 문자열로 이은 연결 수가 없다')
     for (const x of c.fns ?? []) { const [h, fn] = x.split('='), [f, to] = h.split('>'); const e = E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to); ok(e?.fn === fn, `화면이 부르는 함수 이름이 붙어야 한다: ${x} (지금: ${e?.fn})`) }
     for (const h of c.noRoute ?? []) { const [m] = h.split('>'); ok(edge(h) && N.find((n) => n.id === m)?.noRoute === true && N.find((n) => n.id === m)?.route === undefined, `라우트에 없는 화면이 화면 단위 항목으로 들어가야 한다: ${h}`) }
-    if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 2개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 78% \(7\/9\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
+    if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 3개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 70% \(7\/10\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
     for (const h of c.not) ok(!edge(h), `연결이 없어야 한다: ${h}`)
     if (c.rate) ok(new RegExp(`담당 화면 중 API 호출을 찾은 화면 \\| ${c.rate}%`).test(rep), `화면→API ${c.rate}% 가 아니다`)
     for (const r of c.report ?? []) ok(rep.includes(r), `보고서에 있어야 한다: ${r}`)
@@ -133,7 +152,7 @@ for (const crlf of [false, true]) {
   ok(JSON.stringify(listAll(path.join(base, 'src'))) === before, '소스 폴더가 바뀌었다 (도구는 읽기만 해야 한다)')
 }
 function listAll(dir) { const out = []; const st = [dir]; while (st.length) { const d = st.pop(); if (!fs.existsSync(d)) continue; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) st.push(p); else { const s = fs.statSync(p); out.push([path.relative(dir, p), s.size, s.mtimeMs]) } } } return out.sort() }
-fs.rmSync(tmp, { recursive: true, force: true })
+if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
 // 에이전트 시험도 함께 돌린다
 { console.log('[에이전트] test/agent.mjs'); const a = run(repo, ['test/agent.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 // 안전망만으로도 이어지는지: 호출 형태 읽기를 끈 채(WIKI_PRECISE=off) 뽑아도 화면과 API가 이어져야 한다
@@ -174,9 +193,18 @@ fs.rmSync(tmp, { recursive: true, force: true })
     ok(!find(E, 'api:POST /api/biz/c/avatar'), `끊은 연결이 다시 나왔다 (${round}회)`)
     ok(find(E, 'api:DELETE /api/biz/a/remove') && !find(E, 'api:DELETE /api/biz/a/remove').loose && find(E, 'api:DELETE /api/biz/a/remove').manual === 'ok', `확인한 추정 연결의 표시가 바뀌지 않았다 (${round}회)`)
     ok(find(E, 'api:GET /api/biz/b/list')?.manual === 'add', `이은 연결이 없다 (${round}회)`)
+    { const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')), g2 = find(E, 'api:GET /api/biz/g/two')
+      ok(g2?.why && open.some((o) => o.kind === 'guess' && o.to === g2.to), '시험의 전제가 달라졌다 (추정 연결)') }
     ok(E.filter((e) => e.from === S && e.to === 'api:GET /api/biz/b/list').length === 1, '이은 연결이 겹쳐 들어갔다')
     ok(/끊음 \| 1/.test(rep) && /이음 \| 1/.test(rep) && /확인 \| 1/.test(rep) && /적용하지 못한 것 \| 2/.test(rep) && rep.includes('TB_NEW_BY_HAND') && rep.includes('/api/biz/none'), '보고서에 고친 연결과 적용하지 못한 것이 없다')
     ok(/## 경고 \(0건\)/.test(rep), '적용하지 못한 고침은 경고(진행을 막는 것)가 아니라 알림이어야 한다')
+  }
+  { // 추정 연결을 사람이 확인하면 확실한 것이 되어 미결 목록에서 빠지고, 이유는 남는다
+    const n0 = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')).filter((o) => o.kind === 'guess').length
+    fs.writeFileSync(path.join(wiki, 'data/links.json'), JSON.stringify({ version: 1, savedAt: '2026-12-13T00:00:01.000Z', edits: [...edits, { op: 'ok', from: S, to: 'api:GET /api/biz/g/two', type: 'calls' }] }, null, 2))
+    ok(run(wiki, ['tools/wiki-extract.mjs']).code === 0, '추출 실패')
+    const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')).filter((o) => o.kind === 'guess'), e = find(read(), 'api:GET /api/biz/g/two')
+    ok(open.length === n0 - 1 && !open.some((o) => o.from === S && o.to === 'api:GET /api/biz/g/two') && e.manual === 'ok' && e.why, `사람이 확인한 추정 연결이 미결 목록에 남았다 (${n0} → ${open.length})`)
   }
   fs.mkdirSync(path.join(wiki, 'docs'), { recursive: true }); fs.writeFileSync(path.join(wiki, 'docs/업무-설명.md'), '# 업무 설명 시험\n\n사람이 적은 업무 지식\n')
   ok(run(wiki, ['tools/wiki-agent.mjs', 'start', 'all']).code === 0 && run(wiki, ['tools/wiki-atlas.mjs']).code === 0, '페이지·그림 생성 실패')

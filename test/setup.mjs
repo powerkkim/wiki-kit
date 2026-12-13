@@ -30,6 +30,7 @@ const pages = (wiki) => (fs.existsSync(path.join(wiki, 'menus')) ? fs.readdirSyn
     ok(r.code !== 0 && /뼈대/.test(r.out), '뼈대가 없는데 페이지 만들기를 막지 않았다: ' + JSON.stringify(r).slice(0, 200))
     r = await s.api('run', { tool: 'extract' }); ok(r.code === 0 && r.result.menus.length === 2 && r.result.warnings.length === 0, '뼈대 추출: ' + String(r.out).slice(-200))
     ok(Array.isArray(r.result.infos) && typeof r.result.links === 'number' && typeof r.result.loose === 'number', '결과에 알림·고친 수·추정 수가 없다')
+    ok(r.result.grade && r.result.grade.sure > 0 && typeof r.result.grade.guess === 'number' && typeof r.result.grade.miss === 'number' && /%$/.test(r.result.grade.pct), '결과에 연결의 등급이 없다: ' + JSON.stringify(r.result.grade))
     r = await s.api('run', { tool: 'pages' })
     ok(r.code === 0 && r.result.pages === 2 && pages(wiki).length === 2, `전체 메뉴 페이지가 만들어지지 않았다 (${r.result?.pages}): ` + String(r.out).slice(-300))
     r = await s.api('run', { tool: 'atlas' }); ok(r.code === 0 && fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8').includes('menus/'), '그림에 페이지가 들어가지 않았다')

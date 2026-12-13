@@ -1,4 +1,4 @@
-// wiki-setup v0.13 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
+// wiki-setup v0.14 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-setup.mjs      (키트 저장소에서는  node setup.mjs)
 // 옵션: --no-open  브라우저를 자동으로 열지 않는다 / --port <번호>
 //
@@ -218,8 +218,9 @@ function result() {
   { const md = path.join(wikiDir, 'menus'); out.pages = fs.existsSync(md) ? fs.readdirSync(md).filter((x) => x.endsWith('.md') && !x.startsWith('_')).length : 0 }
   const rep = path.join(wikiDir, 'data', 'skeleton-report.md')
   const section = (text, head) => (text.split(new RegExp(`^## ${head}.*$`, 'm'))[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, '').replace(/`/g, ''))
-  out.infos = []; out.links = 0; out.loose = 0
-  if (fs.existsSync(rep)) { const t = readText(rep); out.warnings = section(t, '경고'); out.infos = section(t, '알림'); out.loose = Number(t.match(/주소 문자열로 이은 연결 \| (\d+)/)?.[1] ?? 0) }
+  out.infos = []; out.links = 0; out.loose = 0; out.grade = null
+  if (fs.existsSync(rep)) { const t = readText(rep); out.warnings = section(t, '경고'); out.infos = section(t, '알림'); out.loose = Number(t.match(/주소 문자열로 이은 연결 \| (\d+)/)?.[1] ?? 0)
+    const g = (k) => t.match(new RegExp(`^\\| ${k} \\| (\\d+)(?: \\(([\\d.]+%)\\))?`, 'm')); if (g('확실')) out.grade = { sure: Number(g('확실')[1]), pct: g('확실')[2] ?? '', guess: Number(g('추정')?.[1] ?? 0), miss: Number(g('잇지 못한 곳')?.[1] ?? 0) } }
   { const lf = path.join(wikiDir, 'data', 'links.json'); if (fs.existsSync(lf)) try { out.links = (JSON.parse(readText(lf)).edits ?? []).length } catch { out.links = 0 } }
   if (out.hasSkeleton) {
     const nodes = JSON.parse(fs.readFileSync(f, 'utf8'))
