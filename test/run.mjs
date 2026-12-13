@@ -43,6 +43,7 @@ const CASES = [
       'TB_REF.XA_ID=TB_XA.ID', 'TB_REF.XB_ID=TB_XB.ID', 'TB_MAIN.ID=TB_SUB.MAIN_ID', 'TB_NAME.ID=TB_SUB.NAME_ID', 'TB_ORD.ID=TB_TAG.ORD_ID', 'TB_CD_A.ID=TB_CD_B.A_ID', 'TB_MG_S.T_ID=TB_MG_T.ID', 'TB_UP_A.B_ID=TB_UP_B.ID', 'TB_UP_C.ID=TB_UP_D.C_ID', 'TB_NA_A.B_ID=TB_NA_B.ID', 'TB_NA_S.T_ID=TB_NA_T.ID'],
     loose: ['EOrphanPage.vue>api:POST /api/biz/a/getList', 'EOrphanPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/a/getDetail/{id}', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove', 'EOrphanPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:PUT /api/biz/c/edit'],
     looseNot: ['CListPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/c/list', 'AListPage.vue>api:POST /api/biz/a/getList'],
+    ops: ['RelMapper.insKey=insert', 'RelMapper.mergeUsing=merge', 'RelMapper.ansi=select'],
     fns: ['CListPage.vue>api:GET /api/biz/b/list=wrapB', 'CListPage.vue>api:POST /api/biz/b/dup/save=delWrap', 'CListPage.vue>api:POST /api/biz/a/getList=saveOrUpdate', 'CListPage.vue>api:POST /api/biz/c/avatar=exp'],
     tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
     joinsNot: ['TB_REF.XA_ID=TB_XB.ID', 'TB_REF.XB_ID=TB_XA.ID', 'TB_MAIN.ID=TB_SUB.NAME_ID', 'TB_NAME.ID=TB_SUB.MAIN_ID', 'TB_ORD.AMT=TB_ORD.TAX', 'RECENT.CUST_ID=TB_CUST.ID', 'TB_CUST.ID=TB_ORD.ID', 'TB_MG_S.NM=TB_MG_T.NM', 'TB_UP_A.B_NM=TB_UP_B.NM'],
@@ -101,6 +102,7 @@ for (const crlf of [false, true]) {
       for (const t of c.tablesNot ?? []) ok(!N.some((n) => n.id === 'table:' + t), `테이블이 아니다 (WITH 이름이나 별칭): ${t}`)
       for (const w of c.writes ?? []) { const [q, tc] = w.split('>'), [t, col] = tc.split('.'); const n = N.find((x) => x.type === 'sql' && x.name === q); ok(n?.cols?.[t]?.w?.includes(col) && E.some((e) => e.from === n.id && e.to === 'table:' + t && e.type === 'writes'), `값을 쓰는 컬럼으로 잡혀야 한다: ${w}`) }
       for (const x of c.colsNot ?? []) { const [t, col] = x.split('.'); ok(!N.some((n) => n.type === 'sql' && [...(n.cols?.[t]?.r ?? []), ...(n.cols?.[t]?.w ?? [])].includes(col)), `컬럼이 아니다: ${x}`) }
+      for (const x of c.ops ?? []) { const [q, op] = x.split('='); ok(N.find((n) => n.type === 'sql' && n.name === q)?.op === op, `SQL의 종류가 맞아야 한다: ${x} (지금: ${N.find((n) => n.type === 'sql' && n.name === q)?.op})`) }
       for (const t of c.tables ?? []) ok(E.some((e) => e.to === 'table:' + t && e.from.startsWith('sql:')), `SQL이 쓰는 테이블로 잡혀야 한다: ${t}`)
       ok(J.size === c.joinCount, `관계 ${c.joinCount}개를 기대했는데 ${J.size}개: ${[...J].filter((j) => !c.joins.includes(j)).join(', ')}`)
       const rc = path.join(wiki, 'data/skeleton-relations.csv'), rel = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
@@ -176,9 +178,12 @@ fs.rmSync(tmp, { recursive: true, force: true })
     ok(/끊음 \| 1/.test(rep) && /이음 \| 1/.test(rep) && /확인 \| 1/.test(rep) && /적용하지 못한 것 \| 2/.test(rep) && rep.includes('TB_NEW_BY_HAND') && rep.includes('/api/biz/none'), '보고서에 고친 연결과 적용하지 못한 것이 없다')
     ok(/## 경고 \(0건\)/.test(rep), '적용하지 못한 고침은 경고(진행을 막는 것)가 아니라 알림이어야 한다')
   }
+  fs.mkdirSync(path.join(wiki, 'docs'), { recursive: true }); fs.writeFileSync(path.join(wiki, 'docs/업무-설명.md'), '# 업무 설명 시험\n\n사람이 적은 업무 지식\n')
   ok(run(wiki, ['tools/wiki-agent.mjs', 'start', 'all']).code === 0 && run(wiki, ['tools/wiki-atlas.mjs']).code === 0, '페이지·그림 생성 실패')
   const html = fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8'), pg = fs.readFileSync(path.join(wiki, 'menus', fs.readdirSync(path.join(wiki, 'menus')).find((f) => /orphan/i.test(f))), 'utf8')
   ok(html.includes('"links":{') && html.includes('실행 중에 조립하는 주소'), '그림에 고친 목록이 들어가지 않았다')
+  ok(html.includes('사람이 적은 업무 지식') && html.includes('docs/업무-설명.md'), '업무 설명 문서(docs 폴더)가 그림에 들어가지 않았다')
+  ok(/"title":"biz"/.test(html) && html.includes('id="nav"') && html.includes('data-nav'), '그림에 담당 모듈 이름이나 왼쪽 메뉴가 없다')
   ok(pg.includes('/api/biz/b/list') && !pg.includes('/api/biz/c/avatar'), '위키 페이지에 고친 연결이 반영되지 않았다')
   const lint = run(wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '고친 뒤 점검 오류: ' + lint.out.slice(-200))
   fs.writeFileSync(path.join(wiki, 'data/links.json'), '{ 깨진 파일')

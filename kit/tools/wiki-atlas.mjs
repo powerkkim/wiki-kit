@@ -1,4 +1,4 @@
-// wiki-atlas v0.12 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.13 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)
@@ -40,7 +40,7 @@ if (!nodes.size) {
 const pages = {}
 const addPage = (p) => { const f = path.join(root, p); if (fs.existsSync(f) && fs.statSync(f).size < 512 * 1024) pages[p] = fs.readFileSync(f, 'utf8') }
 addPage('index.md')
-for (const dir of ['menus', 'tables', 'roles']) if (fs.existsSync(path.join(root, dir))) for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith('.md')) addPage(`${dir}/${f}`)
+for (const dir of ['menus', 'tables', 'roles', 'docs']) if (fs.existsSync(path.join(root, dir))) for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith('.md')) addPage(`${dir}/${f}`)
 for (const e of edges.values()) delete e.files // 화면에서는 쓰지 않는다
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
 // DB에서 뽑아 넣은 목록 (없어도 된다): 컬럼, 테이블 설명, 선언된 FK. 관계는 조인 조건에서 찾은 것과 합친다.
@@ -48,7 +48,10 @@ const raw = loadRaw(root)
 for (const n of raw.notes) console.error(n)
 const columns = raw.columns
 const relations = buildRelations([...nodes.values()].filter((n) => n.type === 'sql'), raw)
-const data = { generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
+// 왼쪽 위에 보일 이름: 담당 범위의 폴더 이름 (설정에 없으면 비운다)
+let title = ''
+try { const cfg = fs.readFileSync(path.join(root, 'config.local.md'), 'utf8').replace(/\r/g, ''); const sec = (cfg.split(/^## 담당 범위.*$/m)[1] ?? '').split(/^## /m)[0]; const names = [...sec.matchAll(/^\|\s*[A-Z][A-Z0-9]*\s*\|\s*([^|\n]+?)\s*\|/gm)].map((m) => m[1].split(/[\\/]/).filter(Boolean).pop()).filter((x) => x && !/^(경로|---)/.test(x)); title = [...new Set(names)].slice(0, 3).join(' · ') } catch { /* 설정이 없으면 이름 없이 */ }
+const data = { title, generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
 const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8')
 if (!tpl.includes('/*__DATA__*/')) { console.error('atlas-template.html 에 데이터 자리가 없다.'); process.exit(1) }
 // </script> 로 끊기지 않게 < 를 바꿔 넣는다

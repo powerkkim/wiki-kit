@@ -1,4 +1,4 @@
-// wiki-extract v0.18 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.19 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -213,7 +213,8 @@ function joinsOf(s0) {
 }
 function sqlInfo(raw) {
   const dynamic = /<(if|choose|when|otherwise|foreach)\b|\$\{/.test(raw)
-  const s = uncdata(raw).replace(/<!--[\s\S]*?-->/g, ' ').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
+  const s = uncdata(raw).replace(/<selectKey\b[\s\S]*?<\/selectKey>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ') // selectKey: 키를 얻는 조회일 뿐 이 문장의 종류가 아니다
+   .replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/<set\b[^>]*>/gi, ' SET ').replace(/<where\b[^>]*>/gi, ' WHERE ').replace(/<trim\b[^>]*\bprefix\s*=\s*"([^"]*)"[^>]*>/gi, ' $1 ')
     .replace(/<[^>]+>/g, ' ').replace(/[#$]\{[^}]*\}/g, ' ? ').replace(/'(?:[^']|'')*'/g, " '' ").replace(/\s+/g, ' ').trim().toUpperCase()
   const first = s.match(/\b(SELECT|INSERT|UPDATE|DELETE|MERGE)\b/)

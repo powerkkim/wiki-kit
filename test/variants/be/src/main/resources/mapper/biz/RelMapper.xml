@@ -84,4 +84,9 @@
     MERGE INTO TB_NA_T USING TB_NA_S ON (TB_NA_T.ID = TB_NA_S.T_ID)
     WHEN MATCHED THEN UPDATE SET NM = TB_NA_S.NM
   </update>
+  <!-- 키를 얻는 조회가 앞에 붙은 등록문: 조회가 아니라 등록이다 -->
+  <insert id="insKey">
+    <selectKey keyProperty="id" order="AFTER" resultType="long">SELECT LAST_INSERT_ID()</selectKey>
+    insert into TB_KEY_T (A, B) values (#{a}, #{b})
+  </insert>
 </mapper>
