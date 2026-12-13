@@ -219,5 +219,6 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
 }
 // 설정 화면 서버 시험도 함께 돌린다
 { console.log('[설정 화면] test/setup.mjs'); const a = run(repo, ['test/setup.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
+{ console.log('[판정] test/judge.mjs'); const a = run(repo, ['test/judge.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)
 process.exit(fail ? 1 : 0)

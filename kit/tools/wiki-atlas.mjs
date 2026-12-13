@@ -61,7 +61,7 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c')
 fs.writeFileSync(path.join(root, 'atlas.html'), tpl.replace('/*__DATA__*/', () => json))
 
 const c = (t) => data.nodes.filter((n) => n.type === t).length
-const ev = data.edges.filter((e) => !(e.why && !e.manual)).length
+const ev = data.edges.filter((e) => !(e.why && !e.manual && e.judged !== 'ok')).length
 console.log('== 아틀라스 생성 ==')
 console.log(`메뉴 ${c('menu')}, 화면 ${c('screen')}, 컴포넌트 ${c('component')}, API ${c('api')}, 서비스 ${c('service')}, SQL ${c('sql')}, 테이블 ${c('table')}, 역할 ${c('role')}`)
 console.log(`연결 ${data.edges.length}개 (확실 ${ev}, 추정 ${data.edges.length - ev}), 잇지 못한 곳 ${open.length}개, 위키 페이지 ${Object.keys(pages).length}개, 파일 크기 ${Math.round(Buffer.byteLength(json) / 1024)}KB`)

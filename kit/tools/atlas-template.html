@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.10</title>
+<title>업무 아틀라스 v0.11</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -198,7 +198,7 @@
 </head>
 <body>
 <nav id="nav" aria-label="메뉴">
-  <h1>업무 아틀라스<small>v0.10</small></h1>
+  <h1>업무 아틀라스<small>v0.11</small></h1>
   <div class="sub" id="navSub"></div>
   <input id="gq" type="search" placeholder="전체에서 찾기" aria-label="전체에서 찾기">
   <div id="navList"></div>
@@ -507,12 +507,12 @@ $('bIn').onclick = () => zoom(1.25); $('bOut').onclick = () => zoom(0.8); $('bFi
 window.addEventListener('resize', fit)
 
 // ---------- 오른쪽 정보 ----------
-const isGuess = (e) => !!e.why && !e.manual // 도구가 이었지만 다른 답이 있을 수 있는 연결. 그 밖의 연결은 확실
+const isGuess = (e) => !!e.why && !e.manual && e.judged !== 'ok' // 도구가 이었지만 다른 답이 있을 수 있는 연결. 그 밖의 연결은 확실
 const item = (n, right = '', v = true) => `<button class="item${n.outside ? ' out' : ''}" data-id="${esc(n.id)}" title="${esc(n.id)}"><span class="dot${v ? ' v' : ''}" style="color:${css(n.type)}"></span><span class="n">${esc(label(n))}</span>${n.outside ? '<span class="tag">밖</span>' : ''}<span class="c">${right}</span></button>`
 function rel(title, es, key) {
   if (!es.length) return ''
   const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
-  const tag = (e) => (kind[e.type] || e.type) + (isGuess(e) ? ' · 추정' : '') + (e.manual === 'add' ? ' · 사람이 이음' : e.manual === 'ok' ? ' · 사람이 확인' : '') + (e.indirect ? ' · 간접' : '')
+  const tag = (e) => (kind[e.type] || e.type) + (isGuess(e) ? ' · 추정' : '') + (e.judged === 'no' ? ' · 에이전트: 틀림' : e.judged === 'ok' && !e.manual ? ' · 에이전트 확인' : e.judged === 'add' ? ' · 에이전트가 이음' : '') + (e.manual === 'add' ? ' · 사람이 이음' : e.manual === 'ok' ? ' · 사람이 확인' : '') + (e.indirect ? ' · 간접' : '')
   const why = (e) => (isGuess(e) ? `<div class="why">추정 이유: ${esc(e.why)}</div>` : '')
   const row = (e) => !editing ? item(byId.get(e[key]), tag(e), !isGuess(e)) + why(e) : `<div class="relrow">${item(byId.get(e[key]), tag(e), !isGuess(e))}${isGuess(e) ? `<button class="mini" data-eok="${esc(ek(e))}" title="이 추정 연결이 맞다고 확인한다">확인</button>` : ''}<button class="mini cut" data-ecut="${esc(ek(e))}" title="이 연결을 끊는다">끊기</button></div>${why(e)}`
   return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map(row).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
@@ -898,7 +898,7 @@ const myEdges = () => D.edges.filter((e) => e.type !== 'grants' && byId.has(e.fr
 const checks = () => { // 점검: 도구가 끝까지 잇지 못했거나 확신이 약한 것
   const m = (t) => mineOf(t)
   return [
-    ['guess', '추정 연결', '도구가 이었지만 다른 답이 있을 수 있는 연결이다. 이유가 함께 적혀 있다. [고치기]를 켜고 맞으면 [확인], 틀리면 [끊기].', myEdges().filter(isGuess)],
+    ['guess', '추정 연결', '도구가 이었지만 다른 답이 있을 수 있는 연결이다. 이유가 함께 적혀 있다. [고치기]를 켜고 맞으면 [확인], 틀리면 [끊기].', myEdges().filter(isGuess).sort((a, b) => (b.judged === 'no') - (a.judged === 'no'))],
     ['miss', '잇지 못한 호출', '호출은 보이는데 상대를 찾지 못한 곳이다. 그 줄이 함께 적혀 있다.', D.open || []],
     ['noApi', 'API를 찾지 못한 화면', '화면이 부르는 API가 하나도 이어지지 않았다. 조회만 하는 화면이 아니라면 빠진 것이다.', m('screen').filter((n) => !stat(n.id).apis)],
     ['noSql', 'SQL까지 가지 못한 API', '서비스나 SQL로 이어지지 않았다.', m('api').filter((n) => !stat(n.id).sqls)],
@@ -945,10 +945,10 @@ const CAT = {
   dash() {
     const ck = checks(), cl = cleans(), pages = Object.keys(PAGES).filter((p) => p.startsWith('menus/')).length
     const top = mineOf('table').map((t) => [t, stat(t.id)]).sort((a, b) => b[1].screens - a[1].screens || b[1].bySql - a[1].bySql).slice(0, 8)
-    const all = myEdges().length, gN = ck[0][3].length, mN = ck[1][3].length, sure = all - gN, pctS = all ? Math.floor((sure / all) * 1000) / 10 : 0
+    const all = myEdges().length, gN = ck[0][3].length, mN = ck[1][3].length, jN = myEdges().filter((e) => !e.manual && (e.judged === 'ok' || e.judged === 'add')).length, sure = all - gN, pctS = all ? Math.floor((sure / all) * 1000) / 10 : 0
     return `<h2>${esc(D.title || '업무 아틀라스')} — 분석 현황</h2><p class="lead">메뉴부터 테이블까지 이은 결과다. 왼쪽 메뉴에서 목록을 고르고, 목록의 항목을 누르면 그 항목을 가운데 둔 연결 맵이 열린다. 생성 ${esc(D.generated)}</p>
     <div class="cards">${[['menus', '메뉴', 'menu'], ['tree', '화면', 'screen'], ['apis', 'API', 'api'], ['graph', '서비스', 'service'], ['sqls', 'SQL', 'sql'], ['tables', '테이블', 'table']].map(([k, name, t]) => `<button class="card" data-nav="${k}"><div class="k">${name}</div><div class="v">${mineOf(t).length}</div></button>`).join('')}<button class="card" data-nav="pages"><div class="k">위키 페이지</div><div class="v">${pages}</div></button></div>
-    <div class="box"><h3>연결의 등급 <small>도구가 매긴다. 확실한 연결은 확인할 필요가 없다</small></h3><div class="grade"><div><div class="big">${pctS}%</div><div class="g">확실</div></div><div class="bar"><i style="width:${pctS}%"></i></div><div class="g"><b>${sure}</b>확실</div><button class="lk g" data-nav="check" data-sec="guess"><b>${gN}</b>추정</button><button class="lk g" data-nav="check" data-sec="miss"><b>${mN}</b>잇지 못한 호출</button></div></div>
+    <div class="box"><h3>연결의 등급 <small>도구가 매긴다. 확실한 연결은 확인할 필요가 없다</small></h3><div class="grade"><div><div class="big">${pctS}%</div><div class="g">확실</div></div><div class="bar"><i style="width:${pctS}%"></i></div><div class="g"><b>${sure}</b>확실${jN ? ` (에이전트 판정 ${jN} 포함)` : ''}</div><button class="lk g" data-nav="check" data-sec="guess"><b>${gN}</b>추정</button><button class="lk g" data-nav="check" data-sec="miss"><b>${mN}</b>잇지 못한 호출</button></div></div>
     <div class="two"><div>
       <div class="box"><h3>먼저 볼 것 <small>사람이 볼 것은 이것뿐이다</small></h3>${ck.map(([k, name, d, list]) => `<button class="chk${list.length ? '' : ' zero'}" data-nav="check" data-sec="${k}"><span>${name}<span class="d">${d}</span></span><b>${list.length}</b></button>`).join('')}</div>
       <div class="box"><h3>정리 후보 <small>쓰는 곳이 보이지 않는 것</small></h3>${cl.map(([k, name, d, list]) => `<button class="chk${list.length ? '' : ' zero'}" data-nav="clean" data-sec="${k}"><span>${name}${d ? `<span class="d">${d}</span>` : ''}</span><b>${list.length}</b></button>`).join('')}</div>
@@ -980,7 +980,7 @@ const CAT = {
   check(sec) {
     const ck = checks(), cur = ck.find((x) => x[0] === (sec || catSec)) || ck.find((x) => x[3].length) || ck[0]; catSec = cur[0]
     const tabs = `<div class="tabs" style="margin-bottom:12px">${ck.map(([k, name, , list]) => `<button data-sec="${k}" aria-pressed="${k === cur[0]}">${name} ${list.length}</button>`).join('')}</div><p class="lead">${cur[2]}</p>`
-    if (cur[0] === 'guess') return listView('데이터 점검', '확실한 연결은 여기에 나오지 않는다. 같은 이유가 여러 번 나오면 하나씩 고치지 말고 그 형태를 보고한다.', ['에서', '로', '추정 이유', '근거', ''], cur[3].map((e) => { const a = byId.get(e.from), b = byId.get(e.to); return { q: `${label(a)} ${label(b)} ${e.why}`, h: [open(a), open(b), `<span class="s">${esc(e.why)}</span>`, `<span class="s">${esc(e.at || e.source || '')}</span>`, `<button class="mini" data-eok="${esc(ek(e))}">확인</button> <button class="mini cut" data-ecut="${esc(ek(e))}">끊기</button>`] } }), tabs)
+    if (cur[0] === 'guess') return listView('데이터 점검', '확실한 연결은 여기에 나오지 않는다. 같은 이유가 여러 번 나오면 하나씩 고치지 말고 그 형태를 보고한다.', ['에서', '로', '추정 이유', '근거', ''], cur[3].map((e) => { const a = byId.get(e.from), b = byId.get(e.to); return { q: `${label(a)} ${label(b)} ${e.why}`, h: [open(a), open(b), `<span class="s">${e.judged === 'no' ? `<b class="wr">에이전트: 틀리다${e.note ? ' — ' + esc(e.note) : ''}</b><br>` : ''}${esc(e.why)}</span>`, `<span class="s">${esc(e.at || e.source || '')}</span>`, `<button class="mini" data-eok="${esc(ek(e))}">확인</button> <button class="mini cut" data-ecut="${esc(ek(e))}">끊기</button>`] } }), tabs)
     if (cur[0] === 'miss') return listView('데이터 점검', '호출은 보이는데 상대를 찾지 못한 곳이다. 출처의 줄을 보고, 이어야 하면 그 화면이나 API를 열어 [고치기]의 "여기서 잇기"로 잇는다.', ['종류', '내용'], cur[3].map((o) => ({ g: o.name, q: `${o.name} ${o.text}`, h: [`<span class="s">${esc(o.name)}</span>`, esc(o.text)] })), tabs)
     return listView('데이터 점검', '도구가 끝까지 잇지 못했거나 확신이 약한 것이다. 항목을 열어 [고치기]의 "여기서 잇기"로 빠진 연결을 잇는다.', ['항목', '출처', ''], cur[3].map((n) => ({ q: `${label(n)} ${n.id}`, h: [dot(n) + open(n), `<span class="s">${esc(n.source || '')}</span>`, jump(n, 'graph', '열어서 잇기')] })), tabs)
   },

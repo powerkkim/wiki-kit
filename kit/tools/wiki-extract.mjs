@@ -1,4 +1,4 @@
-// wiki-extract v0.20 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.21 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json(뼈대, 미결 목록), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -743,9 +743,9 @@ function apiNodeFor(call, screenFile) {
     const hit = [...apiByKey.keys()].filter((k) => k.slice(k.indexOf(' ') + 1).endsWith(rest)), same = hit.filter((k) => k.startsWith(call.verb + ' ') || k.startsWith('ANY '))
     const pick = same.length === 1 ? same : hit.length === 1 ? hit : []
     if (pick.length) { const u = pick[0].slice(pick[0].indexOf(' ') + 1); matchHow = { why: `주소의 앞부분(상수·변수)을 풀지 못해 뒷부분으로 맞췄다 (백엔드 쪽 앞부분은 ${u.slice(0, u.length - rest.length) || '/'})`, pre: `X ${u.slice(0, u.length - rest.length)}` }; return apiByKey.get(pick[0]) }
-    if (hit.length > 1) { notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 뒤쪽 경로가 같은 컨트롤러가 ${hit.length}개라 고르지 못했다` }); return null }
+    if (hit.length > 1) { notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 뒤쪽 경로가 같은 컨트롤러가 ${hit.length}개라 고르지 못했다`, call: { verb: call.verb, url: showUrl(call.url), cands: hit.map((k) => apiByKey.get(k)) } }); return null }
   }
-  notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 맞는 컨트롤러를 찾지 못했다` })
+  notes.unmatched.push({ file: screenFile, text: `${call.verb} ${showUrl(call.url)} (${src(call.file, call.line)}) — 맞는 컨트롤러를 찾지 못했다`, call: { verb: call.verb, url: showUrl(call.url) } })
   return null
 }
 
@@ -944,6 +944,15 @@ const links = loadLinks(root)
 // 주소의 뒷부분만 맞은 연결: 같은 앞부분이 여러 연결에서 되풀이되면 공통 접두어(기본 주소, 게이트웨이 경로)이므로 확실한 것으로 본다
 { const preN = new Map(); for (const e of edges.values()) if (e.pre) preN.set(e.pre, (preN.get(e.pre) ?? 0) + 1)
   for (const e of edges.values()) if (e.pre) { if (preN.get(e.pre) >= 3) delete e.why; delete e.pre } }
+// 에이전트의 판정 (data/judged.json, tools/wiki-judge.mjs 가 쓴다): 추정 연결에만 적용한다. 사람이 고친 것이 그 뒤에 적용되어 우선한다
+const judged = { ok: 0, no: 0, add: 0 }, judgedMiss = new Set()
+try {
+  for (const j of JSON.parse(fs.readFileSync(path.join(root, 'data/judged.json'), 'utf8')).items ?? []) {
+    const k = `${j.from}|${j.to}|${j.type}`, e = edges.get(k)
+    if (j.op === 'add') { if (!nodes.has(j.from) || !nodes.has(j.to)) continue; judgedMiss.add(`${j.from}|${j.miss}`); if (!e) { edges.set(k, { from: j.from, to: j.to, type: j.type, source: j.at, auto: true, judged: 'add', ...(j.reason ? { note: j.reason } : {}) }); judged.add++ } }
+    else if (e?.why && (j.op === 'ok' || j.op === 'no')) { e.judged = j.op; if (j.reason) e.note = j.reason; judged[j.op]++ }
+  }
+} catch (e) { /* 판정 파일이 없으면 넘어간다 */ }
 const fixed = applyLinks(edges, (id) => nodes.has(id), links.edits)
 const E0 = [...edges.values()]
 const outMap = new Map(), inMap = new Map()
@@ -1024,14 +1033,16 @@ const orphanApi = ap.filter((n) => !E.some((e) => e.to === n.id))
 const orphanSql = sq.filter((n) => !E.some((e) => e.to === n.id))
 const mineOnly = (arr) => [...new Set(arr.filter((x) => !x.file || inScope(x.file)).map((x) => x.text))]
 // 등급: 이유(why)가 없는 연결은 도구가 확실하다고 본 것, 있는 것은 추정. 사람이 확인하거나 이은 것은 확실.
-const gradeOf = (e) => (e.why && !e.manual ? 'guess' : 'sure')
+const gradeOf = (e) => (e.why && !e.manual && e.judged !== 'ok' ? 'guess' : 'sure') // 에이전트가 맞다고 본 추정 연결도 사람이 볼 목록에서 뺀다
 const myEdges = E.filter((e) => !byId.get(e.from)?.outside), guessEdges = myEdges.filter((e) => gradeOf(e) === 'guess')
 const whyKind = (w) => (/이름이 같고 하는 일이 다름/.test(w) ? '이름이 같고 하는 일이 다른 메서드가 여러 개' : /의 구현 클래스가/.test(w) ? '구현 클래스가 여러 개' : /^이름이 \S+ 인 클래스가/.test(w) ? '이름이 같은 클래스가 여러 개' : w.replace(/ \(.*\)$/, ''))
+const fileNode = new Map(N.filter((n) => n.self).map((n) => [n.self, n.id])) // 화면 파일 -> 항목
 const atOf = (t) => t.match(/\(([A-Za-z][\w-]*:[^()\s]+:\d+)\)/)?.[1]
 const openItems = [ // 도구가 끝까지 잇지 못한 곳. 그림의 "데이터 점검"과 에이전트가 이 목록을 쓴다
-  ...guessEdges.map((e) => ({ kind: 'guess', from: e.from, to: e.to, type: e.type, why: e.why, at: e.at ?? e.source })),
+  ...guessEdges.map((e) => ({ kind: 'guess', from: e.from, to: e.to, type: e.type, why: e.why, at: e.at ?? e.source, ...(e.judged ? { judged: e.judged } : {}) })),
   ...[['url', notes.unresolvedUrl, '주소를 풀지 못한 호출'], ['api', notes.unmatched, '맞는 API를 찾지 못한 호출'], ['sql', notes.unresolvedJava, '맞는 SQL을 찾지 못한 매퍼 호출'], ['dynamic', notes.dynamicSql, '조립하는 SQL'], ['route', notes.skipped.filter(() => !hasScope), '화면 파일을 찾지 못한 라우트']]
-    .flatMap(([k, arr, name]) => mineOnly(arr).map((t) => ({ kind: 'miss', what: k, name, text: t, ...(atOf(t) ? { at: atOf(t) } : {}) }))),
+    .flatMap(([k, arr, name]) => { const seen = new Set(); return arr.filter((x) => (!x.file || inScope(x.file)) && !seen.has(x.text) && seen.add(x.text) && !(x.call && judgedMiss.has(`${fileNode.get(`${aliasOf(x.file)}:${relOf(x.file)}`)}|${atOf(x.text)}`))).map((x) => ({ kind: 'miss', what: k, name, text: x.text, ...(atOf(x.text) ? { at: atOf(x.text) } : {}),
+      ...(x.call ? { from: fileNode.get(`${aliasOf(x.file)}:${relOf(x.file)}`), verb: x.call.verb, url: x.call.url, ...(x.call.cands ? { cands: x.call.cands } : {}) } : {}) })) }),
 ]
 const missN = openItems.length - guessEdges.length, surePct = myEdges.length ? `${Math.floor(((myEdges.length - guessEdges.length) / myEdges.length) * 1000) / 10}%` : "해당 없음" // 내림: 추정이 하나라도 있으면 100%로 보이지 않게
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
@@ -1111,6 +1122,8 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 | 확실 | ${myEdges.length - guessEdges.length} (${surePct}) | 호출 형태를 읽었고 양 끝이 하나로 정해졌다. 확인할 필요가 없다 |
 | 추정 | ${guessEdges.length} | 이었지만 다른 답이 있을 수 있다. 이유가 함께 적힌다 |
 | 잇지 못한 곳 | ${missN} | 호출은 보이는데 상대를 찾지 못했다. 그 줄이 함께 적힌다 |
+
+에이전트의 판정(\`node tools/wiki-judge.mjs\`)을 적용한 것: 맞다 ${judged.ok}, 틀리다 ${judged.no}, 이음 ${judged.add}. "맞다"와 "이음"은 확실에 넣었고, "틀리다"는 추정에 남겨 사람이 먼저 보게 했다.
 
 ${guessEdges.length ? '추정의 이유별 수:\n\n' + Object.entries(guessEdges.reduce((a, e) => { const k = whyKind(e.why); a[k] = (a[k] ?? 0) + 1; return a }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `- ${k}: ${v}`).join('\n') + '\n' : ''}
 ## 화면→API 연결의 근거
