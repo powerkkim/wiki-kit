@@ -10,6 +10,8 @@ const lst = () => request({ headers: { a: `${BASE}` }, url: `${BASE}/c/list`, me
 // 타입 인자가 겹친 호출 (TypeScript)
 const save = (d) => request<Res<Page<Row[]>>>({ url: "/api/biz/a/save", method: "post", data: d });
 const rm = () => request.delete<Res<Map<string, Row>>>("/api/biz/a/remove");
+import { editC2 } from "../api/dApi";
+const ed = () => editC2({});
 const st = (id) => request.post("/api/biz/b/update/status/" + id);
 getOne(1); up({}); lst(); save({}); rm(); st(1);
 </script>
