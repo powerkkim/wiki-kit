@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -36,11 +36,13 @@ const CASES = [
     has: ['menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'menu:/biz/b>screen:modules/biz/b/views/BPopup.vue', 'menu:/biz/c>screen:modules/biz/c/views/CDetailPage.vue', 'menu:/biz/d>screen:modules/biz/d/views/DListPage.vue',
       'AListPage.vue>api:POST /api/biz/a/getList', 'AListPage.vue>component:modules/biz/a/components/AGrid.vue', 'AGrid.vue>component:modules/biz/a/components/ARenderer.vue',
       'AEditPage.vue>api:POST /api/biz/a/save', 'AEditPage.vue>api:GET /api/biz/a/getDetail/{id}', 'BListPage.vue>api:GET /api/biz/b/list', 'CListPage.vue>api:GET /api/biz/c/list', 'CListPage.vue>api:POST /api/biz/a/save', 'CListPage.vue>api:POST /api/biz/a/getList', 'CListPage.vue>api:GET /api/biz/b/list', 'CListPage.vue>api:PUT /api/biz/c/edit', 'DListPage.vue>api:PUT /api/biz/c/edit', 'CListPage.vue>api:POST /api/biz/c/avatar', 'CListPage.vue>api:POST /api/biz/b/dup/save', 'CListPage.vue>api:DELETE /api/biz/a/remove', 'CListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'DListPage.vue>api:GET /api/biz/c/{id}', 'DListPage.vue>api:POST /api/biz/c/avatar', 'DListPage.vue>api:GET /api/biz/c/list', 'DListPage.vue>api:POST /api/biz/b/update/status/{id}', 'api:POST /api/biz/b/update/status/{id}>service:BizService.save', 'DListPage.vue>api:POST /api/biz/a/save', 'DListPage.vue>api:DELETE /api/biz/a/remove', 'api:POST /api/biz/a/save>service:BizService.save'],
-    not: ['api:POST /api/biz/b/update/{id}>service:BizService.save', 'AListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'AEditPage.vue>api:DELETE /api/biz/a/remove', 'BListPage.vue>api:POST /api/biz/b/dup/save', 'BPopup.vue>api:POST /api/biz/dup/save', 'BPopup.vue>api:POST /api/biz/b/dup/save'],
+    not: ['EOrphanPage.vue>api:GET /api/biz/b/list', 'EOrphanPage.vue>api:POST /api/biz/b/dup/save', 'EOrphanPage.vue>api:GET /api/biz/c/{id}', 'api:POST /api/biz/b/update/{id}>service:BizService.save', 'AListPage.vue>api:GET /api/biz/a/getDetail/{id}', 'AEditPage.vue>api:DELETE /api/biz/a/remove', 'BListPage.vue>api:POST /api/biz/b/dup/save', 'BPopup.vue>api:POST /api/biz/dup/save', 'BPopup.vue>api:POST /api/biz/b/dup/save'],
     report: ['2개라 고르지 못했다', 'refid="Missing.frag"'], reportNot: ['CommonMapper.paging'],
     joins: ['TB_CUST.ID=TB_ORD.CUST_ID', 'TB_ORD.ID=TB_ORD_ITEM.ORD_ID', 'TB_DEPT.DEPT_CD=TB_ORD.DEPT_CD', 'TB_FILE.FILE_GRP_ID=TB_ORD.FILE_GRP_ID', 'TB_CUST.GRADE_CD=TB_GRADE.CD', 'TB_MEMO.CUST_ID=TB_VIP.ID',
       'TB_ORD.REG_ID=TB_USER.USER_ID', 'TB_CODE.CD=TB_ORD.ST', 'TB_CODE.GRP=TB_ORD.KIND', 'TB_DEPT.DEPT_CD=TB_DEPT.UP_DEPT_CD', 'TB_ORD.ID=TB_SHIP.ORD_ID', 'TB_ORD.ID=TB_PAY.ORD_ID',
       'TB_REF.XA_ID=TB_XA.ID', 'TB_REF.XB_ID=TB_XB.ID', 'TB_MAIN.ID=TB_SUB.MAIN_ID', 'TB_NAME.ID=TB_SUB.NAME_ID', 'TB_ORD.ID=TB_TAG.ORD_ID', 'TB_CD_A.ID=TB_CD_B.A_ID', 'TB_MG_S.T_ID=TB_MG_T.ID', 'TB_UP_A.B_ID=TB_UP_B.ID', 'TB_UP_C.ID=TB_UP_D.C_ID', 'TB_NA_A.B_ID=TB_NA_B.ID', 'TB_NA_S.T_ID=TB_NA_T.ID'],
+    loose: ['EOrphanPage.vue>api:POST /api/biz/a/getList', 'EOrphanPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/a/getDetail/{id}', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove', 'EOrphanPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:PUT /api/biz/c/edit'],
+    looseNot: ['CListPage.vue>api:POST /api/biz/a/save', 'EOrphanPage.vue>api:GET /api/biz/c/list', 'AListPage.vue>api:POST /api/biz/a/getList'],
     fns: ['CListPage.vue>api:GET /api/biz/b/list=wrapB', 'CListPage.vue>api:POST /api/biz/b/dup/save=delWrap', 'CListPage.vue>api:POST /api/biz/a/getList=saveOrUpdate', 'CListPage.vue>api:POST /api/biz/c/avatar=exp'],
     tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
     joinsNot: ['TB_REF.XA_ID=TB_XB.ID', 'TB_REF.XB_ID=TB_XA.ID', 'TB_MAIN.ID=TB_SUB.NAME_ID', 'TB_NAME.ID=TB_SUB.MAIN_ID', 'TB_ORD.AMT=TB_ORD.TAX', 'RECENT.CUST_ID=TB_CUST.ID', 'TB_CUST.ID=TB_ORD.ID', 'TB_MG_S.NM=TB_MG_T.NM', 'TB_UP_A.B_NM=TB_UP_B.NM'],
@@ -80,6 +82,10 @@ for (const crlf of [false, true]) {
     const edge = (spec) => { const [f, t] = spec.split('>'); return E.some((e) => e.from.endsWith(f) && e.to === t) }
     for (const x of c.idNot ?? []) ok(!N.some((n) => n.id === x), `틀(레이아웃)이나 앱 파일은 화면 항목이 아니다: ${x}`)
     for (const h of c.has) ok(edge(h), `연결이 있어야 한다: ${h}`)
+    const edgeOf = (h) => { const [f, to] = h.split('>'); return E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to) }
+    for (const h of c.loose ?? []) ok(edgeOf(h)?.loose === true, `호출 형태를 몰라도 주소 문자열로 이어져야 한다 (추정 표시): ${h} (지금: ${edgeOf(h) ? '추정 표시 없음' : '연결 없음'})`)
+    for (const h of c.looseNot ?? []) ok(edgeOf(h) && !edgeOf(h).loose, `정밀하게 읽은 연결은 추정 표시가 없어야 한다: ${h}`)
+    if (c.loose) ok(new RegExp(`주소 문자열로 이은 연결 \\| ${c.loose.length}`).test(rep), '보고서에 주소 문자열로 이은 연결 수가 없다')
     for (const x of c.fns ?? []) { const [h, fn] = x.split('='), [f, to] = h.split('>'); const e = E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to); ok(e?.fn === fn, `화면이 부르는 함수 이름이 붙어야 한다: ${x} (지금: ${e?.fn})`) }
     for (const h of c.noRoute ?? []) { const [m] = h.split('>'); ok(edge(h) && N.find((n) => n.id === m)?.noRoute === true && N.find((n) => n.id === m)?.route === undefined, `라우트에 없는 화면이 화면 단위 항목으로 들어가야 한다: ${h}`) }
     if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 2개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 78% \(7\/9\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
@@ -128,6 +134,19 @@ function listAll(dir) { const out = []; const st = [dir]; while (st.length) { co
 fs.rmSync(tmp, { recursive: true, force: true })
 // 에이전트 시험도 함께 돌린다
 { console.log('[에이전트] test/agent.mjs'); const a = run(repo, ['test/agent.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
+// 안전망만으로도 이어지는지: 호출 형태 읽기를 끈 채(WIKI_PRECISE=off) 뽑아도 화면과 API가 이어져야 한다
+{
+  console.log('[안전망] 호출 형태 읽기를 끈 상태')
+  const wiki = path.join(tmp, 'net'); const c = CASES.find((x) => x.loose)
+  ok(run(repo, ['install.mjs', wiki]).code === 0, '설치 실패')
+  fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(repo, c.fe)} |\n| BE | 백엔드 | ${path.join(repo, c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`)
+  const r = spawnSync(process.execPath, ['tools/wiki-extract.mjs'], { cwd: wiki, encoding: 'utf8', env: { ...process.env, WIKI_PRECISE: 'off' } })
+  ok(r.status === 0, '추출 실패: ' + (r.stderr || '').slice(-200))
+  const E = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8'))
+  const calls = E.filter((e) => e.type === 'calls' && e.from.startsWith('screen:') || e.type === 'calls' && e.from.startsWith('component:'))
+  ok(calls.length > 0 && calls.every((e) => e.loose), '호출 형태 읽기를 껐으면 모든 화면→API 연결이 추정이어야 한다')
+  for (const h of ['CListPage.vue>api:POST /api/biz/a/save', 'CListPage.vue>api:DELETE /api/biz/a/remove', 'DListPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove']) { const [f, to] = h.split('>'); ok(E.some((e) => e.from.endsWith('/' + f) && e.to === to), `안전망만으로 이어져야 한다: ${h}`) }
+}
 // 설정 화면 서버 시험도 함께 돌린다
 { console.log('[설정 화면] test/setup.mjs'); const a = run(repo, ['test/setup.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)

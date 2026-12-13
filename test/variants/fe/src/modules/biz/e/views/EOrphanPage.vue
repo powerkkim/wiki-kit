@@ -4,4 +4,13 @@
 import { LIB, useRequest } from "ext-lib";
 const api = useRequest();
 const load = () => api.get(`${LIB.API.BIZ}/c/list`);
+import { oddList, oddSave, oddOne, oddDel, notApi, oddNone, oddCat, oddFar } from "../api/odd";
+const run = () => { oddList({}); oddSave({}); oddOne(1); oddDel(1); notApi(); weird("/api/biz/c/avatar"); oddNone(); oddCat(); oddFar(); };
+// 화면 이동 주소는 API 주소가 아니다
+const go = () => router.push({ path: "/api/biz/b/dup/save" });
+const go2 = () => router.replace("/api/biz/b/dup/save");
+function close() {
+  const obj = { path: "/api/biz/b/dup/save" }
+  proxy.$tab.closeOpenPage(obj)
+}
 </script>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.6</title>
+<title>업무 아틀라스 v0.7</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -157,7 +157,7 @@
 </head>
 <body>
 <header>
-  <h1>업무 아틀라스<small>v0.6</small></h1>
+  <h1>업무 아틀라스<small>v0.7</small></h1>
   <div class="modes" id="modes"></div>
   <span class="meta" id="meta"></span>
   <div class="legend">
@@ -372,7 +372,7 @@ function draw() {
     let d
     if (a.x === b.x) { const x0 = a.x, y1 = a.y + H / 2, y2 = b.y + H / 2; d = `M${x0},${y1} C${x0 - 30},${y1} ${x0 - 30},${y2} ${x0},${y2}` }
     else { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}` }
-    const note = [e.indirect ? '스토어·컴포저블 경유' : '', e.folded ? `컴포넌트 ${label(byId.get(e.folded))} 에서` : ''].filter(Boolean).join(', ')
+    const note = [e.loose ? '주소 문자열로 추정' : '', e.indirect ? '스토어·컴포저블 경유' : '', e.folded ? `컴포넌트 ${label(byId.get(e.folded))} 에서` : ''].filter(Boolean).join(', ')
     eh += `<path class="edge${e.verified ? '' : ' cand'}" data-f="${esc(e.from)}" data-t="${esc(e.to)}" stroke="${css(color)}" d="${d}"><title>${esc(e.type)}${note ? ' (' + esc(note) + ')' : ''} · ${esc(e.source)}</title></path>`
   }
   for (const [x, p] of pos) {
@@ -433,7 +433,7 @@ const item = (n, right = '', v = n.verified) => `<button class="item${n.outside 
 function rel(title, es, key) {
   if (!es.length) return ''
   const kind = { opens: '열기', uses: '사용', calls: '호출', reads: '조회', writes: '변경' }
-  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
+  return `<h3>${title} (${es.length})</h3><div class="rel">` + es.slice(0, 800).map((e) => item(byId.get(e[key]), (kind[e.type] || e.type) + (e.loose ? ' · 추정' : '') + (e.indirect ? ' · 간접' : ''), e.verified)).join('') + (es.length > 800 ? `<div class="more">외 ${es.length - 800}개 — 단계 보기에서 전부 볼 수 있다</div>` : '') + '</div>'
 }
 function tree(id) { // 컴포넌트 트리 (들여쓰기)
   let out = '', count = 0

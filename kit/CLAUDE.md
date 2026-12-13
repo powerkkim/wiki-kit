@@ -1,6 +1,6 @@
 # 업무 위키 작성 규칙
 
-- 키트 버전: v0.16 (2026-12-13)
+- 키트 버전: v0.17 (2026-12-13)
 
 이 폴더는 업무 시스템을 정리한 위키다. 너는 이 위키의 편집자이자 안내자다.
 
@@ -34,7 +34,7 @@
 | `roles/` | 역할(권한)별 페이지 | 추출 데이터 기반 |
 | `data/nodes.json`, `data/edges.json` | 항목과 연결 관계 (시각화 화면이 읽는 데이터) | AI가 갱신 |
 | `data/raw/` | 사람이 DB에서 뽑아 넣은 원본 데이터 (CSV) | 사람이 넣음. AI는 읽기만 |
-| `data/skeleton-nodes.json`, `data/skeleton-edges.json`, `data/skeleton-report.md` | 도구가 소스 전체에서 뽑은 뼈대 (후보) | 도구가 덮어씀. 손으로 고치지 않음 |
+| `data/skeleton-nodes.json`, `data/skeleton-edges.json`, `data/skeleton-report.md` | 도구가 소스 전체에서 뽑은 뼈대 (후보). 연결에 `loose: true` 가 있으면 호출을 읽지 못해 주소 문자열만으로 이은 것이다. 페이지에 옮길 때는 사본에서 그 호출과 방식(GET/POST)을 직접 확인한다 | 도구가 덮어씀. 손으로 고치지 않음 |
 | `tools/wiki-lint.mjs` | 형식 점검 도구 (Node.js) | 키트 |
 | `tools/wiki-extract.mjs` | 뼈대 추출 도구 (Node.js) | 키트 |
 | `tools/wiki-scan.mjs` | 밖으로 내보낼 파일의 고유 정보 검사 도구 (Node.js) | 키트 |

@@ -1,4 +1,4 @@
-// wiki-extract v0.16 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.17 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json, data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -78,7 +78,7 @@ function addNode(id, type, name, source, file, extra = {}) {
 function addEdge(from, to, type, source, extra = {}) {
   const k = `${from}|${to}|${type}`
   if (!edges.has(k)) edges.set(k, { from, to, type, source, auto: true, ...extra })
-  else if (!extra.indirect) delete edges.get(k).indirect // 직접 연결이 하나라도 있으면 직접으로 본다
+  else { const e = edges.get(k); if (!extra.indirect) delete e.indirect; if (!extra.loose && e.loose) { delete e.loose; if (extra.fn) e.fn = extra.fn } } // 직접 연결이 하나라도 있으면 직접으로, 정밀하게 읽은 것이 하나라도 있으면 추정이 아닌 것으로 본다
 }
 const normUrl = (u) => u.replace(/\$\{[^}]*\}/g, '{}').replace(/\{[^}]*\}/g, '{}').replace(/:\w+/g, '{}').replace(/\?.*$/, '').replace(/\/+$/, '') || '/'
 const showUrl = (u) => u.replace(/\$\{([^}]*)\}/g, '{$1}').replace(/\?.*$/, '')
@@ -488,7 +488,9 @@ function topLevelOf(part, open) {
   }
   return null
 }
+const PRECISE = process.env.WIKI_PRECISE !== 'off' // off: 호출 형태 읽기를 끈다 (안전망만으로 얼마나 이어지는지 재는 시험용)
 function findCalls(text, from, to, baseConsts, file) {
+  if (!PRECISE) return []
   const part = text.slice(from, to), out = []
   const locals = (modules.get(file)?.locals ?? []).filter((l) => l.pos >= from && l.pos < to)
   const constsAt = (pos) => { if (!locals.length) return baseConsts; const v = new Map(baseConsts); for (const l of locals) if (l.pos <= pos) for (const [k, x] of l.map) v.set(k, x); return v }
@@ -608,21 +610,68 @@ function analyze(f) {
   })
   return mod
 }
+// ================= 안전망: 주소 문자열로 잇기 =================
+// 호출 형태(get/post/request, 객체·인자 모양)를 읽지 못해도, 화면이 쓰는 함수 안에 백엔드의 API 주소와 같은 문자열이 있으면 잇는다.
+// 근거가 약하므로 loose 로 표시한다. 정밀하게 읽은 연결이 있으면 그것이 우선이다.
+const STR = /(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g
+const urlLike = (v) => /\//.test(v) && !/^(?:\.{1,2}\/|@|~|https?:|[a-z]+:\/\/|#)/i.test(v) && !/\s/.test(v) && !/\.(?:vue|ts|js|mjs|json|css|scss|less|png|jpe?g|gif|svg|html?)$/i.test(v) && v.split('/').filter((x) => x && !/^[{$]/.test(x)).length >= 2
+// 화면 이동 주소가 오는 자리: to= / redirect: / href= / router.push( … . path: 는 이동 함수나 라우터 근처에 있을 때만 (요청 도구가 path 라는 이름을 쓰기도 한다)
+const routeish = (before, vue) => (vue && /\bpath\s*:\s*$/.test(before)) || /(?:\b(?:to|redirect|href|fullPath)\s*[:=]\s*|\.(?:push|replace|resolve|go|open\w*|close\w*|navigate\w*)\s*\(\s*)$/.test(before) || (/\b(?:path|name)\s*:\s*$/.test(before) && /router|route\b|\.push\b|\.replace\b|redirect|\$tab|menu/i.test(before))
+function looseUrlsIn(mod, from, to, file) { // -> [{ url, more, verbs, file, line }]   more: 주소 뒤에 값을 더 붙인다 (+ id)
+  const seg = mod.text.slice(from, to), out = [], spans = []
+  const verbs = new Set([...seg.matchAll(/\b(get|post|put|delete|patch)\b/gi)].map((m) => m[1].toUpperCase()))
+  const fill = (v) => v.replace(/\$\{\s*([\w$.]+)\s*\}/g, (all, k) => (mod.consts.has(k) && urlLike(mod.consts.get(k)) ? mod.consts.get(k) : all))
+  // 뒤에 이어 붙이는 것: + '글자' 는 주소의 일부로 합치고, + 값 은 "값을 더 붙인다"로 본다
+  const tail = (end) => { let add = '', more = false, p = end; for (;;) { const m = seg.slice(p, p + 200).match(/^\s*\+\s*(?:(['"`])((?:\\.|(?!\1)[^\\\n])*)\1|([\w$.]+(?:\([^()]*\))?))/); if (!m) break; if (m[1]) { if (more) break; add += m[2] } else more = true; p += m[0].length } return { add, more } }
+  for (const m of seg.matchAll(STR)) {
+    spans.push([m.index, m.index + m[0].length])
+    const before = seg.slice(Math.max(0, m.index - 80), m.index)
+    if (/\b(?:import|from)\s*\(?\s*$/.test(before) || routeish(before, file.endsWith('.vue'))) continue // import 경로, 화면 이동 주소
+    const t = tail(m.index + m[0].length), v = fill(m[2] + t.add); if (!urlLike(v)) continue
+    out.push({ url: v, more: t.more && !v.includes('?'), verbs, file, line: lineAt(mod.text, from + m.index) }) // ? 뒤에 붙이는 값은 주소의 일부가 아니다
+  }
+  mod.urlConsts ??= [...mod.consts].filter(([k, v]) => typeof v === 'string' && urlLike(v)).map(([k, v]) => ({ k, v, re: new RegExp(`(?<![\\w$.])${k.replace(/[.$]/g, '\\$&')}(?![\\w$])`, 'g') }))
+  for (const c of mod.urlConsts) for (const m of seg.matchAll(c.re)) { // 이름 붙여 모아 둔 주소(상수, 객체, enum)를 이 함수가 쓰는 경우
+    if (spans.some(([a, b]) => m.index >= a && m.index < b)) continue // 문자열 안에서 쓴 것은 위에서 문자열째로 봤다
+    const after = seg.slice(m.index + m[0].length, m.index + m[0].length + 4), before = seg.slice(Math.max(0, m.index - 80), m.index)
+    if ((/^\s*[:=](?!=)/.test(after) && !/[?:]\s*$/.test(before)) || routeish(before, file.endsWith('.vue'))) continue // 선언하는 자리, 화면 이동 주소
+    const t = tail(m.index + m[0].length)
+    out.push({ url: c.v + t.add, more: t.more && !(c.v + t.add).includes('?'), verbs, file, line: lineAt(mod.text, from + m.index) })
+  }
+  return out
+}
+let apiPaths = null // 주소 -> [{ verb, id }]
+function apisForLoose(u) { // 주소 문자열 하나에 맞는 API 들. 방식을 짐작할 수 있으면 그 방식만
+  if (!apiPaths) { apiPaths = new Map(); for (const [k, id] of apiByKey) { const i = k.indexOf(' '), p = k.slice(i + 1); (apiPaths.get(p) ?? apiPaths.set(p, []).get(p)).push({ verb: k.slice(0, i), id }) } }
+  const nu = normUrl(u.url), real = (p) => p.split('/').filter((x) => x && x !== '{}').length
+  if (real(nu) < 2) return []
+  const base = nu.startsWith('/') ? nu : '/' + nu
+  const cands = u.more ? [base + '/{}', base + '/{}/{}'].map((p) => p.replace(/\/+/g, '/')) : [base] // 값을 더 붙이는 주소는 그 자리에 값이 있는 주소로만 맞춘다
+  let hit = cands.filter((p) => apiPaths.has(p))
+  if (!hit.length) { // 접두어가 다른 경우 (프론트의 기본 주소, 게이트웨이 접두어): 남는 앞부분이 접두어로 보이고, 뒤쪽이 같은 주소가 하나뿐일 때만
+    const prefixish = (x) => { const segs = x.split('/').filter(Boolean); return segs.length === 1 || (segs.length <= 3 && segs.every((g) => /api|^v\d+$|gateway|service|rest|prod|dev|stage/i.test(g))) }
+    const tails = [...apiPaths.keys()].filter((p) => p.startsWith('/') && cands.some((c) => (p.length > c.length && p.endsWith(c) && prefixish(p.slice(0, p.length - c.length))) || (c.length > p.length && c.endsWith(p) && prefixish(c.slice(0, c.length - p.length)))))
+    if (tails.length === 1 && real(tails[0]) >= 2) hit = tails
+  }
+  const all = hit.flatMap((p) => apiPaths.get(p)), same = all.filter((a) => u.verbs.has(a.verb) || a.verb === 'ANY')
+  return [...new Set((u.verbs.size && same.length ? same : all).map((a) => a.id))]
+}
 function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -> { calls, indirect }. only: 꺼내 쓰는 안쪽 함수 이름들
   const key = `${f}#${name}`
-  if (depth > 5 || seen.has(key)) return { calls: [], indirect: false }
+  if (depth > 5 || seen.has(key)) return { calls: [], indirect: false, loose: [] }
   seen.add(key)
   const mod = analyze(f)
   const [head, member] = name.split('.')
   const e = mod.exports.get(head)
   if (!e) {
     if (mod.reNamed.has(head)) { const r = mod.reNamed.get(head); return resolveExport(r.target, member ? `${r.orig}.${member}` : r.orig, depth + 1, seen) }
-    for (const t of mod.reStar) { const r = resolveExport(t, name, depth + 1, seen); if (r.calls.length) return r }
-    return { calls: [], indirect: false }
+    for (const t of mod.reStar) { const r = resolveExport(t, name, depth + 1, seen); if (r.calls.length || r.loose.length) return r }
+    return { calls: [], indirect: false, loose: [] }
   }
   let from = e.from, to = e.to
-  if (member) { const mm = e.members.get(member); if (!mm) return { calls: [], indirect: false }; from = mm.from; to = mm.to }
+  if (member) { const mm = e.members.get(member); if (!mm) return { calls: [], indirect: false, loose: [] }; from = mm.from; to = mm.to }
   let calls = findCalls(mod.text, from, to, mod.consts, f)
+  let loose = only?.size ? [] : looseUrlsIn(mod, from, to, f) // 컴포저블에서 일부만 꺼내 쓰는 경우는 어느 주소인지 가릴 수 없어 뺀다
   let indirect = e.indirect, precise = false
   { // 호출이 들어 있는 안쪽 함수의 이름을 붙여 둔다 (화면의 어느 함수 호출이 어느 API인지 알 수 있게)
     const decls = [...mod.text.slice(from, to).matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]+?)?=>|\b(?:async\s+)?function\s+(\w+)\s*\(|^[ \t]+(?:async\s+)?(\w+)\s*\([^)]*\)\s*(?::[^{\n]+)?\{/gm)].filter((m) => !['if', 'for', 'while', 'switch', 'catch', 'function'].includes(m[3])).map((m) => ({ name: m[1] ?? m[2] ?? m[3], pos: from + m.index })).filter((x) => x.pos > from)
@@ -631,16 +680,16 @@ function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -
     const ranges = only?.size ? all.filter((x) => only.has(x.name)) : [] // 컴포저블이 돌려주는 함수 중 화면이 꺼내 쓰는 것의 호출만 남긴다
     if (ranges.length) { calls = calls.filter((c) => ranges.some((r) => c.pos >= r.pos && c.pos < r.end)); precise = true }
   }
-  for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via] }))); indirect ||= r.indirect }
+  for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via] }))); loose.push(...r.loose); indirect ||= r.indirect }
   { // 같은 파일의 다른 내보낸 함수를 거쳐 부르는 경우
     const seg = mod.text.slice(from, to)
     for (const [n, ex] of mod.exports) {
       if (n === head || n === 'default' || !(ex.from >= to || ex.to <= from)) continue
       if (!new RegExp(`(?<![\\w$.])${n.replace(/\$/g, '\\$')}\\s*\\(`).test(seg)) continue
-      const r = resolveExport(f, n, depth + 1, seen); calls.push(...r.calls); indirect ||= r.indirect
+      const r = resolveExport(f, n, depth + 1, seen); calls.push(...r.calls); loose.push(...r.loose); indirect ||= r.indirect
     }
   }
-  return { calls, indirect: indirect && !precise }
+  return { calls, indirect: indirect && !precise, loose }
 }
 function usesIn(mod, from, to) { // 이 구간에서 쓰는, 다른 모듈에서 가져온 이름
   const seg = mod.text.slice(from, to), out = []
@@ -687,6 +736,8 @@ function scanScreen(file, source) {
   screenSeen.add(file)
   const mod = analyze(file), text = mod.text
   for (const c of findCalls(text, 0, text.length, mod.consts, file)) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', src(file, c.line)) }
+  const looseLater = [] // 안전망은 정밀하게 읽은 연결을 모두 만든 뒤에 붙인다
+  for (const u of looseUrlsIn(mod, 0, text.length, file)) looseLater.push({ u, source: src(file, u.line), extra: {} })
   for (const u of usesIn(mod, 0, text.length)) {
     let only = null
     if (u.local && /^use[A-Z]/.test(u.local)) { // const { a, b } = useX()  또는  const api = useX(); api.a()
@@ -701,7 +752,9 @@ function scanScreen(file, source) {
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
     for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...(r.indirect ? { indirect: true } : {}), ...(fnOf(c) ? { fn: fnOf(c) } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
+    for (const lu of r.loose) looseLater.push({ u: lu, source: useSrc, extra: { ...(r.indirect ? { indirect: true } : {}), ...(called !== 'default' ? { fn: called } : {}), files: [`${aliasOf(lu.file)}:${relOf(lu.file)}`] } })
   }
+  for (const { u, source: s0, extra } of looseLater) for (const api of apisForLoose(u)) if (!edges.has(`${id}|${api}|calls`)) addEdge(id, api, 'calls', s0, { ...extra, loose: true, at: src(u.file, u.line) })
   const child = (target, tagName, fallbackIdx) => {
     if (hasScope && !inScope(target)) { skippedCommon.add(target); return } // 담당 밖 공통 컴포넌트는 건너뛴다
     const kebab = tagName.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(), kebab2 = tagName.replace(/\B([A-Z])/g, '-$1').toLowerCase() // AGrid -> a-grid
@@ -949,6 +1002,8 @@ for (const n of rawDb.notes) warns.push(n)
 if (!myMenus.length) warns.push(`**담당 메뉴를 하나도 찾지 못했다.** 위키는 메뉴 단위로 정리하므로 이 상태로는 진행하기 어렵다. 전체 라우트는 ${routes.length}개 찾았다. 의심할 것: (1) 담당 범위에 프론트 모듈 폴더가 빠졌다 (2) 라우트의 component 를 이 도구가 모르는 방식으로 쓴다 (3) 메뉴와 화면의 연결이 DB에만 있다. 아래 "화면 파일을 찾지 못한 라우트"와 "메뉴에서 닿지 않는 담당 화면"을 본다.`)
 // 알림: 진행을 막지는 않지만 알고 있어야 하는 것
 const infos = []
+const myCalls = E.filter((e) => e.type === 'calls' && /^(screen|component):/.test(e.from) && !byId.get(e.from)?.outside), looseCalls = myCalls.filter((e) => e.loose)
+if (myCalls.length && looseCalls.length / myCalls.length > 0.3) infos.push(`화면→API 연결 ${myCalls.length}개 중 ${looseCalls.length}개를 호출 형태를 읽지 못해 주소 문자열로 이었다. 도구가 모르는 호출 형태가 있다. 아래 "화면→API 연결의 근거"의 목록에서 한두 곳의 형태를 보고한다. 연결 자체는 쓸 수 있다.`)
 if (noRouteMenus.length) infos.push(`라우트에 없는 담당 화면 ${noRouteMenus.length}개를 화면 하나가 항목 하나인 단위로 넣었다 (라우트에서 찾은 메뉴는 ${routeMenus.length}개). 메뉴와 화면의 연결이 DB에 있는 프로젝트라면 정상이다. 메뉴 이름을 붙이려면 \`data/raw/menus.csv\`(머리줄 \`name,component\`)에 메뉴 이름과 화면 파일 경로를 넣는다. **라우트 파일이 담당 범위에 있는데도 이렇게 나오면 도구가 라우트를 읽지 못한 것이다.** 아래 "메뉴에서 닿지 않는 담당 화면"과 라우트 파일의 형태를 보고한다.`)
 if (sc.length >= 3 && scWithApi === 0) warns.push(`**담당 화면에서 API 호출을 하나도 찾지 못했다.** 아래 "주소를 풀지 못한 호출"의 형태를 확인한다. 이 상태로는 화면에서 백엔드로 이어지지 않아, 메뉴를 정리할 때 파일을 일일이 지정해야 한다.`)
 if (hasScope) for (const [a, dir] of Object.entries(aliases)) {
@@ -1003,6 +1058,18 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 | 방향을 정하지 못한 것 | ${relations.filter((r) => r.dir === 'unknown').length} — 기본 키 정보(data/raw/columns.csv)가 있으면 줄어든다 |
 | DB에서 뽑아 넣은 목록 | 컬럼 ${Object.keys(rawDb.columns).length}개 테이블, 테이블 설명 ${Object.keys(rawDb.tables).length}개, FK ${rawDb.fks.length}개 — 뽑는 쿼리는 \`sql/\` 폴더에 있다 |
 
+## 화면→API 연결의 근거
+
+| 항목 | 값 |
+|---|---|
+| 호출을 읽어 이은 연결 | ${myCalls.length - looseCalls.length} |
+| 주소 문자열로 이은 연결 | ${looseCalls.length} |
+
+"주소 문자열로 이은 연결"은 도구가 호출 형태(어떤 함수에 어떤 모양으로 주소를 넘기는지)를 읽지 못해, 화면이 쓰는 함수 안에 API 주소와 같은 문자열이 있다는 것만으로 이은 것이다. 그림과 페이지에 "추정"으로 표시된다. 방식(GET/POST)이 틀리거나, 실제로는 부르지 않는 주소가 섞일 수 있다.
+**이 수가 크면 도구가 모르는 호출 형태가 있는 것이다.** 아래 목록에서 한두 곳의 형태를 보고하면 도구가 읽게 고친다.
+
+${looseCalls.length ? looseCalls.slice(0, 30).map((e) => `- ${byId.get(e.from)?.name ?? e.from}${e.fn ? ` · ${e.fn}()` : ''} → ${e.to.slice(4)} (\`${e.at ?? e.source}\`)`).join('\n') + (looseCalls.length > 30 ? `\n- … 외 ${looseCalls.length - 30}건` : '') : '없음'}
+
 ## 연결률 — 도구가 이 프로젝트를 얼마나 따라갔는지
 
 낮은 항목이 있으면 이 프로젝트의 작성 방식을 도구가 놓치는 것이다. 아래 "직접 확인할 것" 목록에서 원인을 찾는다.
@@ -1052,5 +1119,6 @@ console.log(`연결률: 화면→API ${pct(scWithApi, sc.length)}, API→SQL ${p
 console.log(`직접 확인: 주소 못 푼 호출 ${mineOnly(notes.unresolvedUrl).length}, 컨트롤러 못 찾음 ${mineOnly(notes.unmatched).length}, 매퍼 SQL 못 찾음 ${mineOnly(notes.unresolvedJava).length}, 동적 SQL ${mineOnly(notes.dynamicSql).length}`)
 if (warns.length) console.log(`\n경고 ${warns.length}건:\n` + warns.map((w) => '- ' + w.replace(/\*\*/g, '')).join('\n') + '\n')
 if (infos.length) console.log(`알림 ${infos.length}건:\n` + infos.map((w) => '- ' + w.replace(/\*\*/g, '').replace(/`/g, '')).join('\n') + '\n')
+console.log(`화면→API 연결 ${myCalls.length}개 (호출을 읽음 ${myCalls.length - looseCalls.length}, 주소 문자열로 추정 ${looseCalls.length})`)
 console.log(`테이블 관계 ${relations.length}개 (조인에서 ${relations.filter((r) => r.basis !== 'db').length}, DB 선언 ${relations.filter((r) => r.basis !== 'join').length})`)
 console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-relations.csv, data/skeleton-report.md')

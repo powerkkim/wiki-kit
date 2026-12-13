@@ -217,7 +217,7 @@ ${failed.length ? `## 가져오지 못한 파일 (${failed.length}개)\n\n${fail
 
 | 어디서 | 종류 | 어디로 | 출처 |
 |---|---|---|---|
-${chain.map((e) => `| ${label(e.from)} | ${kind[e.type] ?? e.type}${e.sub ? ' (딸린 화면)' : ''}${e.indirect ? ' (간접)' : ''} | ${label(e.to)} | \`${e.source}\` |`).join('\n')}
+${chain.map((e) => `| ${label(e.from)} | ${kind[e.type] ?? e.type}${e.sub ? ' (딸린 화면)' : ''}${e.loose ? ' (주소 문자열로 추정)' : ''}${e.indirect ? ' (간접)' : ''} | ${label(e.to)} | \`${e.source}\` |`).join('\n')}
 
 ## 목록에 없는 파일이 필요하면
 
