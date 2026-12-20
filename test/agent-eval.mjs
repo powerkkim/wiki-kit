@@ -25,7 +25,7 @@ const t0 = Date.now()
 const out = run(wiki, ['tools/wiki-agent.mjs', 'run', '--url', url, '--model', model, ...(opt('--key') ? ['--key', opt('--key')] : [])])
 const sec = Math.round((Date.now() - t0) / 1000)
 if (/모델을 부르지 못했다/.test(out)) { console.log(out.trim()); fs.rmSync(tmp, { recursive: true, force: true }); process.exit(1) }
-const states = fs.readdirSync(path.join(wiki, 'agent')).map((f) => JSON.parse(fs.readFileSync(path.join(wiki, 'agent', f), 'utf8')))
+const states = Object.values(JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).agent)
 const acc = states.flatMap((s) => s.tasks.flatMap((t) => (t.accepted ?? []).map((a) => ({ ...a, kind: t.kind }))))
 const rejected = states.reduce((n, s) => n + s.tasks.reduce((m, t) => m + (t.rejected ?? 0), 0), 0), failed = states.reduce((n, s) => n + s.tasks.filter((t) => t.status === 'failed').length, 0)
 // 찾아야 할 것: 어느 화면의 어느 동작이 어느 API를 부르는가, 권한 검사

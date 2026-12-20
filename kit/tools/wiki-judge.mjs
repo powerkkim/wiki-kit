@@ -1,13 +1,13 @@
 // wiki-judge v0.2 — 도구가 확신하지 못한 연결을 모델이 판정하게 한다 (외부 패키지 없음)
 //
 // 생각: 추출 도구는 연결마다 등급을 매긴다. 확실한 것은 건드리지 않는다. 남는 것은 두 가지다.
-//   - 추정 연결: 이었지만 다른 답이 있을 수 있다 (data/skeleton-open.json 의 kind: guess)
+//   - 추정 연결: 이었지만 다른 답이 있을 수 있다 (atlas.json 의 open, kind: guess)
 //   - 잇지 못한 호출: 호출은 보이는데 상대를 찾지 못했다 (kind: miss)
 // 이것을 사람에게 넘기기 전에 모델에게 먼저 묻는다. 질문은 작게, 답은 고르는 것으로 한다.
 //   link: "이 줄의 호출이 이 API를 부르는가?"  → yes / no / unknown
 //   pick: "이 호출은 아래 후보 중 어느 API를 부르는가?" → 후보 하나 / null
 // 모델의 답은 이 프로그램이 검사한다. 근거로 든 글자(quote)가 보여준 소스에 실제로 있어야 받아들인다.
-// 받아들인 판정은 data/judged.json 에 쌓이고, 추출 도구가 다음에 뽑을 때 적용한다.
+// 받아들인 판정은 atlas.json 의 judged 에 쌓이고, 추출 도구가 다음에 뽑을 때 적용한다. 진행 상태는 atlas.json 의 judge.
 //   yes → 그 연결은 "에이전트 확인"이 되어 추정 목록에서 빠진다
 //   no  → 연결은 그대로 두고 "에이전트가 틀리다고 봤다"는 표시를 붙여 사람이 먼저 보게 한다 (자동으로 끊지 않는다)
 //   pick → 고른 API로 잇는다 ("에이전트가 이음")
@@ -24,6 +24,7 @@
 // 프로젝트 폴더는 읽지 않는다. 소스는 tools/wiki-context.mjs 가 가져온 사본(context/src/)에서만 읽는다.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadStore, updateStore } from './store.mjs'
 import { execFileSync } from 'node:child_process'
 
 const root = process.cwd()
@@ -31,10 +32,12 @@ const args = process.argv.slice(2), cmd = args[0]
 const opt = (n, d = null) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d }
 const fail = (m) => { console.error(m); process.exit(1) }
 if (!fs.existsSync(path.join(root, 'CLAUDE.md')) || !fs.existsSync(path.join(root, 'config.local.md'))) fail('위키 폴더에서 실행한다. (CLAUDE.md 와 config.local.md 가 있는 폴더)')
-const agentDir = path.join(root, 'agent'), srcRoot = path.join(root, 'context', 'src'), stateFile = path.join(agentDir, 'judge.json'), outFile = path.join(root, 'data/judged.json')
+const srcRoot = path.join(root, 'context', 'src')
 const readJson = (p, d = null) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
-const nodes = readJson(path.join(root, 'data/skeleton-nodes.json')), open = readJson(path.join(root, 'data/skeleton-open.json'))
-if (!nodes || !open) fail('뼈대나 미결 목록이 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
+let store0
+try { store0 = loadStore(root) } catch (e) { fail(e.message) }
+const nodes = store0.graph.nodes, open = store0.open
+if (!nodes.length) fail('뼈대나 미결 목록이 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
 const byId = new Map(nodes.map((n) => [n.id, n]))
 const lineOf = (s) => Number(String(s ?? '').split(':').pop()) || 0
 const fileOf = (s) => String(s ?? '').replace(/:\d+$/, '')
@@ -126,13 +129,13 @@ function check(t, ans) {
   return { result: { op: 'add', from: t.from, to: api, type: 'calls', at: `${t.ref}:${t.line}`, quote: squash(ans.quote).slice(0, 100), reason, miss: `${t.ref}:${t.line}` } }
 }
 const MAX_TRIES = 2
-const loadState = () => readJson(stateFile)
-const save = (s) => { fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(s, null, 1) + '\n') }
-function writeOut(state) { // 받아들인 판정을 data/judged.json 에 쓴다. 지금의 미결 목록에 없는 옛 판정은 남겨 둔다 (추출 도구가 맞는 것만 적용한다)
-  const old = readJson(outFile, { items: [] }).items ?? [], key = (x) => `${x.from}|${x.to}|${x.type}`
+const loadState = () => loadStore(root).judge
+const save = (s) => updateStore(root, (d) => { d.judge = s })
+function writeOut(state) { // 받아들인 판정을 atlas.json 의 judged 에 쓴다. 지금의 미결 목록에 없는 옛 판정은 남겨 둔다 (추출 도구가 맞는 것만 적용한다)
+  const old = loadStore(root).judged ?? [], key = (x) => `${x.from}|${x.to}|${x.type}`
   const now = state.tasks.filter((t) => t.result && ['ok', 'no', 'add'].includes(t.result.op)).map((t) => t.result)
   const keep = old.filter((o) => !now.some((n) => key(n) === key(o)) && !state.tasks.some((t) => t.kind === 'link' && key(t) === key(o)))
-  fs.writeFileSync(outFile, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), items: [...keep, ...now] }, null, 2) + '\n')
+  updateStore(root, (d) => { d.judged = [...keep, ...now] })
 }
 function submit(state, raw) {
   const t = state.tasks.find((x) => x.status === 'pending'); if (!t) return { done: true }
@@ -167,7 +170,7 @@ if (cmd === 'start') {
   let tasks = makeTasks()
   const refs = [...new Set(tasks.map((t) => t.ref))]
   if (refs.length) { // 필요한 파일의 사본을 가져온다 (프로젝트 폴더는 읽기만 한다)
-    fs.mkdirSync(agentDir, { recursive: true }); const list = path.join(agentDir, 'judge-files.txt'); fs.writeFileSync(list, refs.join('\n') + '\n')
+    const cacheDir = path.join(root, 'cache'); fs.mkdirSync(cacheDir, { recursive: true }); const list = path.join(cacheDir, 'judge-files.txt'); fs.writeFileSync(list, refs.join('\n') + '\n')
     try { execFileSync(process.execPath, ['tools/wiki-context.mjs', '--list', list], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { /* 일부를 못 가져와도 계속한다 */ }
   }
   const noCopy = tasks.filter((t) => readCopy(t.ref) == null).length

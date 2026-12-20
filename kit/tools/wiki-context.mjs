@@ -18,6 +18,7 @@
 // 사본에는 실제 소스가 들어 있다. 위키 폴더 밖으로 내보내지 않는다.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadStore } from './store.mjs'
 
 const root = process.cwd()
 const ctxRoot = path.join(root, 'context'), srcRoot = path.join(ctxRoot, 'src')
@@ -134,9 +135,10 @@ if (!query) {
 }
 
 // ---------- 메뉴 찾기 ----------
-const load = (p) => (fs.existsSync(path.join(root, p)) ? JSON.parse(fs.readFileSync(path.join(root, p), 'utf8')) : null)
-const nodes = load('data/skeleton-nodes.json'), edges = load('data/skeleton-edges.json')
-if (!nodes || !edges) fail('뼈대 데이터가 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
+let store
+try { store = loadStore(root) } catch (e) { fail(e.message) }
+const nodes = store.graph.nodes, edges = store.graph.edges
+if (!nodes.length) fail('뼈대 데이터가 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
 const byId = new Map(nodes.map((n) => [n.id, n]))
 const starts = nodes.filter((n) => n.type === 'menu' || n.type === 'screen')
 const q = query.toLowerCase()

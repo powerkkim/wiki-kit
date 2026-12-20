@@ -36,8 +36,8 @@ fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭
 ok((await run(wiki, ['tools/wiki-extract.mjs'])).code === 0, '추출 실패')
 const J = (f) => JSON.parse(fs.readFileSync(path.join(wiki, f), 'utf8'))
 const G = 'screen:modules/biz/g/views/GPage.vue', O = 'screen:modules/biz/e/views/EOrphanPage.vue', B = 'screen:modules/biz/b/views/BPopup.vue'
-const edge = (from, to) => J('data/skeleton-edges.json').find((e) => e.from === from && e.to === to)
-const guessN = () => J('data/skeleton-open.json').filter((o) => o.kind === 'guess').length, missN = () => J('data/skeleton-open.json').filter((o) => o.kind === 'miss').length
+const edge = (from, to) => J('atlas.json').graph.edges.find((e) => e.from === from && e.to === to)
+const guessN = () => J('atlas.json').open.filter((o) => o.kind === 'guess').length, missN = () => J('atlas.json').open.filter((o) => o.kind === 'miss').length
 const g0 = guessN(), m0 = missN()
 ok(edge(G, 'api:GET /api/biz/g/odd')?.why && edge(O, 'api:GET /api/biz/g/two')?.why && !edge(B, 'api:POST /api/biz/b/dup/save'), '시험의 전제가 달라졌다')
 const srcBefore = fs.readdirSync(path.join(fe, 'src/modules/biz/g/views')).join()
@@ -67,7 +67,7 @@ ok(edge(O, 'api:GET /api/biz/g/two')?.judged === 'no', '틀리다고 본 연결�
 ok(!edge(O, 'api:POST /api/biz/g/two')?.judged, '가리지 못한 연결에는 표시가 없어야 한다')
 ok(edge(B, 'api:POST /api/biz/b/dup/save')?.judged === 'add' && !edge(B, 'api:POST /api/biz/dup/save'), '고른 API로만 이어야 한다')
 ok(guessN() === g0 - 1 && missN() === m0 - 1, `맞다·이음은 사람이 볼 목록에서 빠져야 한다 (추정 ${g0}→${guessN()}, 잇지 못한 곳 ${m0}→${missN()})`)
-ok(J('data/skeleton-open.json').find((o) => o.to === 'api:GET /api/biz/g/two')?.judged === 'no', '틀리다고 본 것은 미결 목록에 표시와 함께 남아야 한다')
+ok(J('atlas.json').open.find((o) => o.to === 'api:GET /api/biz/g/two')?.judged === 'no', '틀리다고 본 것은 미결 목록에 표시와 함께 남아야 한다')
 ok(/맞다 1, 틀리다 1, 이음 1/.test(fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8')), '보고서에 에이전트 판정 수가 없다')
 
 // ---------- 4. 다시 해도 같다. 사람이 고친 것이 우선한다 ----------
@@ -78,7 +78,7 @@ r = await run(wiki, ['tools/wiki-judge.mjs', 'run', '--url', url, '--model', 'fa
 ok(asked.length - n <= 1 && edge(G, 'api:GET /api/biz/g/odd')?.judged === 'ok' && edge(B, 'api:POST /api/biz/b/dup/save')?.judged === 'add', '다시 돌린 뒤 판정이 달라졌다')
 fs.writeFileSync(path.join(wiki, 'data/links.json'), JSON.stringify({ version: 1, savedAt: '2026-12-13T00:00:00.000Z', edits: [{ op: 'cut', from: B, to: 'api:POST /api/biz/b/dup/save', type: 'calls' }, { op: 'ok', from: O, to: 'api:GET /api/biz/g/two', type: 'calls' }] }))
 ok((await run(wiki, ['tools/wiki-extract.mjs'])).code === 0, '추출 실패')
-ok(!edge(B, 'api:POST /api/biz/b/dup/save') && edge(O, 'api:GET /api/biz/g/two')?.manual === 'ok' && !J('data/skeleton-open.json').some((o) => o.to === 'api:GET /api/biz/g/two'), '사람이 끊거나 확인한 것이 에이전트의 판정보다 우선해야 한다')
+ok(!edge(B, 'api:POST /api/biz/b/dup/save') && edge(O, 'api:GET /api/biz/g/two')?.manual === 'ok' && !J('atlas.json').open.some((o) => o.to === 'api:GET /api/biz/g/two'), '사람이 끊거나 확인한 것이 에이전트의 판정보다 우선해야 한다')
 ok((await run(wiki, ['tools/wiki-atlas.mjs'])).code === 0 && fs.readFileSync(path.join(wiki, 'atlas.html'), 'utf8').includes('"judged":"ok"'), '그림에 판정이 들어가지 않았다')
 ok(fs.readdirSync(path.join(fe, 'src/modules/biz/g/views')).join() === srcBefore && !fs.existsSync(path.join(fe, 'agent')), '프로젝트 폴더에 무엇인가 생겼다')
 

@@ -3,6 +3,7 @@
 // 읽기만 한다. 아무 파일도 고치지 않는다.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadStore } from './store.mjs'
 
 const root = process.cwd()
 const errors = []
@@ -31,7 +32,7 @@ const mtime = {} // 출처 파일의 수정일 (YYYY-MM-DD, 이 컴퓨터의 날
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const stale = new Map() // 페이지 -> 작성 뒤에 바뀐 출처 파일들
 function checkSource(where, src) {
-  if (String(src) === '사람이 이음') return // 그림에서 사람이 이은 연결 (data/links.json). 소스의 줄이 없다
+  if (String(src) === '사람이 이음') return // 그림에서 사람이 이은 연결 (atlas.json 의 edits). 소스의 줄이 없다
   if (String(src).startsWith('data/raw/')) {
     if (!exists(String(src))) err(where, `원본 데이터 파일이 없다 → ${src}`)
     return
@@ -59,11 +60,14 @@ function loadJson(p) {
     return v
   } catch (e) { err(p, `JSON 형식 오류: ${e.message}`); return [] }
 }
-const nodes = loadJson('data/nodes.json')
-const edges = loadJson('data/edges.json')
-const ids = new Set()
+let store = null
+try { store = loadStore(root) } catch (e) { err('atlas.json', e.message) }
+if (store && !exists('atlas.json')) err('atlas.json', '파일이 없다. node tools/wiki-extract.mjs 를 먼저 실행한다')
+const nodes = store?.verified.nodes ?? []
+const edges = store?.verified.edges ?? []
+const ids = new Set(), sidsAll = new Set((store?.graph.nodes ?? []).map((n) => n.id))
 for (const n of nodes) {
-  const w = `nodes.json ${n.id ?? '(id 없음)'}`
+  const w = `atlas.json verified ${n.id ?? '(id 없음)'}`
   if (!n.id || !n.type || !n.name) { err(w, 'id, type, name은 필수다'); continue }
   if (ids.has(n.id)) err(w, 'id가 중복된다')
   ids.add(n.id)
@@ -73,27 +77,27 @@ for (const n of nodes) {
   if (!n.source) err(w, 'source가 없다'); else checkSource(w, n.source)
 }
 for (const e of edges) {
-  const w = `edges.json ${e.from} → ${e.to}`
-  if (!ids.has(e.from)) err(w, 'from 항목이 nodes.json에 없다')
-  if (!ids.has(e.to)) err(w, 'to 항목이 nodes.json에 없다')
+  const w = `atlas.json verified ${e.from} → ${e.to}`
+  if (!ids.has(e.from) && !sidsAll.has(e.from)) err(w, 'from 항목이 없다')
+  if (!ids.has(e.to) && !sidsAll.has(e.to)) err(w, 'to 항목이 없다')
   if (!EDGE_TYPES.includes(e.type)) err(w, `알 수 없는 type "${e.type}"`)
   if (!e.source) err(w, 'source가 없다'); else checkSource(w, e.source)
 }
 
 // 3-2. 자동 추출 뼈대 (있을 때만)
-if (exists('data/skeleton-nodes.json') && exists('data/skeleton-edges.json')) {
-  const sn = loadJson('data/skeleton-nodes.json')
+if (store && store.graph.nodes.length) {
+  const sn = store.graph.nodes
   const sids = new Set(sn.map((n) => n.id))
-  if (sids.size !== sn.length) err('skeleton-nodes.json', 'id가 중복된다')
-  for (const n of sn) if (!n.source) err(`skeleton-nodes.json ${n.id}`, 'source가 없다'); else checkSource(`skeleton-nodes.json ${n.id}`, n.source)
-  for (const e of loadJson('data/skeleton-edges.json')) {
-    const w = `skeleton-edges.json ${e.from} → ${e.to}`
-    if (!sids.has(e.from) || !sids.has(e.to)) err(w, '양쪽 항목이 skeleton-nodes.json에 있어야 한다')
+  if (sids.size !== sn.length) err('atlas.json graph', 'id가 중복된다')
+  for (const n of sn) if (!n.source) err(`atlas.json graph ${n.id}`, 'source가 없다'); else checkSource(`atlas.json graph ${n.id}`, n.source)
+  for (const e of store.graph.edges) {
+    const w = `atlas.json graph ${e.from} → ${e.to}`
+    if (!sids.has(e.from) || !sids.has(e.to)) err(w, '양쪽 항목이 graph 에 있어야 한다')
     if (!e.source) err(w, 'source가 없다'); else checkSource(w, e.source)
   }
   // 손으로 정리한 연결이 뼈대에 없으면 알려준다 (틀렸다는 뜻은 아니다. 확인 대상이다)
-  const auto = new Set(loadJson('data/skeleton-edges.json').map((e) => `${e.from}|${e.to}|${e.type}`))
-  for (const e of edges) if (e.type !== 'grants' && !auto.has(`${e.from}|${e.to}|${e.type}`)) warn('edges.json', `자동 추출에는 없는 연결 → ${e.from} → ${e.to}`)
+  const auto = new Set(store.graph.edges.map((e) => `${e.from}|${e.to}|${e.type}`))
+  for (const e of edges) if (e.type !== 'grants' && !auto.has(`${e.from}|${e.to}|${e.type}`)) warn('atlas.json verified', `자동 추출에는 없는 연결 → ${e.from} → ${e.to}`)
 }
 
 // 4. 페이지: 양식 항목, 상태, 출처, 링크

@@ -1,7 +1,6 @@
 // wiki-atlas v0.15 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
-// 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
-//          data/nodes.json, data/edges.json (확인된 것)
+// 읽는 것: atlas.json (graph: 도구가 뽑은 것, verified: AI 가 확인한 것, open: 잇지 못한 곳, edits: 사람이 고친 것)
 //          index.md, menus/*.md, tables/*.md, roles/*.md (화면 안에서 읽을 위키 페이지)
 //          data/raw/columns.csv, tables.csv, fk.csv (있으면. DB에서 뽑아 넣은 컬럼·테이블 설명·FK. 뽑는 쿼리는 sql/ 폴더)
 // 쓰는 것: atlas.html 하나. 데이터가 파일 안에 들어 있어 인터넷·서버 없이 브라우저로 바로 열린다.
@@ -10,22 +9,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadRaw, buildRelations, loadLinks, applyLinks } from './raw.mjs'
+import { loadStore, KIT_VERSION } from './store.mjs'
 
 const root = process.cwd()
 const here = path.dirname(fileURLToPath(import.meta.url))
-const load = (p) => {
-  const f = path.join(root, p)
-  if (!fs.existsSync(f)) return []
-  try { const v = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(v) ? v : [] }
-  catch (e) { console.error(`${p}: JSON 형식 오류 — ${e.message}`); process.exit(1) }
-}
+let store
+try { store = loadStore(root) } catch (e) { console.error(e.message); process.exit(1) }
+const arr = (v) => (Array.isArray(v) ? v : [])
 const nodes = new Map(), edges = new Map()
 const key = (e) => `${e.from}|${e.to}|${e.type}`
-for (const n of load('data/skeleton-nodes.json')) nodes.set(n.id, { ...n, verified: false })
-for (const e of load('data/skeleton-edges.json')) edges.set(key(e), { ...e, verified: false })
+for (const n of arr(store.graph.nodes)) nodes.set(n.id, { ...n, verified: false })
+for (const e of arr(store.graph.edges)) edges.set(key(e), { ...e, verified: false })
 // 확인된 데이터가 후보를 덮어쓴다
-for (const n of load('data/nodes.json')) nodes.set(n.id, { ...nodes.get(n.id), ...n, verified: true })
-for (const e of load('data/edges.json')) edges.set(key(e), { ...edges.get(key(e)), ...e, verified: true })
+for (const n of arr(store.verified.nodes)) nodes.set(n.id, { ...nodes.get(n.id), ...n, verified: true })
+for (const e of arr(store.verified.edges)) edges.set(key(e), { ...edges.get(key(e)), ...e, verified: true })
 // 사람이 그림에서 고친 연결: 뼈대에는 이미 적용돼 있다. 확인된 데이터에서 온 연결에도 같게 적용하고, 그림이 "고친 것" 목록을 보여주도록 함께 담는다
 const links = loadLinks(root)
 if (links.error) console.error(links.error)
@@ -53,9 +50,9 @@ const relations = buildRelations([...nodes.values()].filter((n) => n.type === 's
 let title = ''
 try { const cfg = fs.readFileSync(path.join(root, 'config.local.md'), 'utf8').replace(/\r/g, ''); const sec = (cfg.split(/^## 담당 범위.*$/m)[1] ?? '').split(/^## /m)[0]; const names = [...sec.matchAll(/^\|\s*[A-Z][A-Z0-9]*\s*\|\s*([^|\n]+?)\s*\|/gm)].map((m) => m[1].split(/[\\/]/).filter(Boolean).pop()).filter((x) => x && !/^(경로|---)/.test(x)); title = [...new Set(names)].slice(0, 3).join(' · ') } catch { /* 설정이 없으면 이름 없이 */ }
 // 도구가 잇지 못한 곳 (추출 도구가 남긴 목록). 추정 연결은 연결 자체에 이유가 붙어 있으므로 여기서는 잇지 못한 곳만 담는다
-const open = fs.existsSync(path.join(root, 'data/skeleton-open.json')) ? load('data/skeleton-open.json').filter((o) => o.kind === 'miss') : []
+const open = arr(store.open).filter((o) => o.kind === 'miss')
 const data = { title, open, generated: localDate(), nodes: [...nodes.values()], edges: [...edges.values()], pages, columns, tables: raw.tables, relations, links: { savedAt: links.savedAt, edits: links.edits } }
-const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8')
+const tpl = fs.readFileSync(path.join(here, 'atlas-template.html'), 'utf8').replace(/<title>업무 아틀라스 v[\d.]+<\/title>/, `<title>업무 아틀라스 ${KIT_VERSION}</title>`)
 if (!tpl.includes('/*__DATA__*/')) { console.error('atlas-template.html 에 데이터 자리가 없다.'); process.exit(1) }
 // </script> 로 끊기지 않게 < 를 바꿔 넣는다
 const json = JSON.stringify(data).replace(/</g, '\\u003c')

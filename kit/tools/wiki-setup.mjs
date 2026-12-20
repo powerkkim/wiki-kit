@@ -11,6 +11,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { loadStore } from './store.mjs'
 import { saveLinks } from './raw.mjs'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -235,17 +236,18 @@ function runNode(script, args, cwd) {
   })
 }
 function result() {
-  const f = path.join(wikiDir, 'data', 'skeleton-nodes.json')
-  const out = { hasSkeleton: fs.existsSync(f), hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [], warnings: [] }
+  let store = null
+  try { if (fs.existsSync(path.join(wikiDir, 'atlas.json'))) store = loadStore(wikiDir) } catch { store = null }
+  const out = { hasSkeleton: !!store?.graph.nodes.length, hasAtlas: fs.existsSync(path.join(wikiDir, 'atlas.html')), counts: {}, menus: [], warnings: [] }
   { const md = path.join(wikiDir, 'menus'); out.pages = fs.existsSync(md) ? fs.readdirSync(md).filter((x) => x.endsWith('.md') && !x.startsWith('_')).length : 0 }
   const rep = path.join(wikiDir, 'data', 'skeleton-report.md')
   const section = (text, head) => (text.split(new RegExp(`^## ${head}.*$`, 'm'))[1] ?? '').split(/^## /m)[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, '').replace(/`/g, ''))
   out.infos = []; out.links = 0; out.loose = 0; out.grade = null
   if (fs.existsSync(rep)) { const t = readText(rep); out.warnings = section(t, '경고'); out.infos = section(t, '알림'); out.loose = Number(t.match(/주소 문자열로 이은 연결 \| (\d+)/)?.[1] ?? 0)
     const g = (k) => t.match(new RegExp(`^\\| ${k} \\| (\\d+)(?: \\(([\\d.]+%)\\))?`, 'm')); if (g('확실')) out.grade = { sure: Number(g('확실')[1]), pct: g('확실')[2] ?? '', guess: Number(g('추정')?.[1] ?? 0), miss: Number(g('잇지 못한 곳')?.[1] ?? 0) } }
-  { const lf = path.join(wikiDir, 'data', 'links.json'); if (fs.existsSync(lf)) try { out.links = (JSON.parse(readText(lf)).edits ?? []).length } catch { out.links = 0 } }
+  out.links = store?.edits.items.length ?? 0
   if (out.hasSkeleton) {
-    const nodes = JSON.parse(fs.readFileSync(f, 'utf8'))
+    const nodes = store.graph.nodes
     for (const n of nodes) if (!n.outside) out.counts[n.type] = (out.counts[n.type] ?? 0) + 1
     out.menus = nodes.filter((n) => n.type === 'menu' && !n.outside).map((n) => ({ id: n.id.slice(5), name: n.name, route: n.route ?? '' })).sort((a, b) => a.name.localeCompare(b.name, 'ko')).slice(0, 500)
   }
@@ -283,7 +285,7 @@ const API = {
     fs.writeFileSync(f, buildConfig(fs.existsSync(f) ? readText(f) : null, bodies, fs.existsSync(ex) ? readText(ex) : null))
     return { ok: true, file: f, check: c }
   },
-  // 그림에서 끊고·잇고·확인한 연결을 저장한다 (data/links.json). 다음 추출부터 적용된다
+  // 그림에서 끊고·잇고·확인한 연결을 저장한다 (atlas.json 의 edits). 다음 추출부터 적용된다
   links: async (b) => {
     needWiki()
     return { saved: saveLinks(wikiDir, b.edits) }

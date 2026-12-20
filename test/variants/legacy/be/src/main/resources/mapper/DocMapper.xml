@@ -1,0 +1,6 @@
+<mapper namespace="com.x.doc.DocMapper">
+  <select id="selectDocList">SELECT D.DOC_NO, D.TITLE FROM TB_DOC D</select>
+  <select id="selectDoc">SELECT D.*, S.SIGN_ST FROM TB_DOC D LEFT JOIN TB_SIGN S ON S.DOC_NO = D.DOC_NO WHERE D.DOC_NO = #{no}</select>
+  <insert id="insertDoc">INSERT INTO TB_DOC (DOC_NO, TITLE) VALUES (#{docNo}, #{title})</insert>
+  <update id="updateSign">UPDATE TB_SIGN SET SIGN_ST = 'Y' WHERE DOC_NO = #{id}</update>
+</mapper>

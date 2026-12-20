@@ -29,7 +29,7 @@ for (let dir = target; ; dir = path.dirname(dir)) {
 }
 
 // 이미 있으면 그대로 두는 파일 (위키 내용이 담기는 파일)
-const KEEP = new Set(['index.md', 'log.md', 'data/nodes.json', 'data/edges.json'])
+const KEEP = new Set(['index.md', 'log.md']) // atlas.json 은 키트에 없으므로 덮어쓸 일이 없다
 const result = { 새로: [], 덮어씀: [], 그대로: [] }
 function copy(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

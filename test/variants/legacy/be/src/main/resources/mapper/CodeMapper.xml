@@ -1,0 +1,3 @@
+<mapper namespace="com.x.code.CodeMapper">
+  <select id="selectCodeList">SELECT CD, CD_NM FROM TB_CODE WHERE GRP_CD = #{g}</select>
+</mapper>

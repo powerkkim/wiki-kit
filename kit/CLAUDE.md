@@ -1,7 +1,7 @@
 # 업무 위키 작성 규칙
 
-- 키트 버전: v0.23 (2026-12-17)
-- 뼈대의 연결에 `why`가 있으면 추정(다른 답이 있을 수 있음), 없으면 도구가 확실하다고 본 것이다. 추정과 잇지 못한 곳의 목록은 `data/skeleton-open.json`에 있다. 확실한 연결을 다시 확인하느라 시간을 쓰지 않는다
+- 키트 버전: v0.24 (2026-12-21)
+- 뼈대의 연결에 `why`가 있으면 추정(다른 답이 있을 수 있음), 없으면 도구가 확실하다고 본 것이다. 추정과 잇지 못한 곳의 목록은 `atlas.json` 의 `open` 에 있다. 확실한 연결을 다시 확인하느라 시간을 쓰지 않는다
 - `docs/`는 사람이 적는 업무 문서 폴더다. 시키지 않으면 고치지 않는다. 질문에 답할 때는 메뉴 페이지와 함께 읽는다
 
 이 폴더는 업무 시스템을 정리한 위키다. 너는 이 위키의 편집자이자 안내자다.
@@ -31,12 +31,13 @@
 | 경로 | 내용 | 누가 쓰나 |
 |---|---|---|
 | `index.md` | 전체 목차와 진행 상태 | AI가 갱신 |
-| `menus/` | 메뉴(기능)별 페이지 — 위키의 중심 | AI 초안, 사람 확인 |
+| `atlas.json` | **데이터 원본 하나.** 도구가 뽑은 항목·연결(`graph`), 확신하지 못한 것(`open`), 테이블 관계(`relations`), 사람이 그림에서 고친 것(`edits`), 판정(`judged`), AI 가 확인한 것(`verified`), 에이전트의 질문과 답(`agent`), 메모(`notes`), 이전 아틀라스 형식의 표(`screens` `apis` `methods` `queries` `tables`). 다시 뽑아도 `edits` `judged` `verified` `agent` `notes` 는 남는다 | 도구가 씀. **손으로 고치지 않는다.** AI 가 확인한 것은 `node tools/wiki-store.mjs put <파일>` 로 넣는다 |
+| `backup/` | 직전 `atlas.json` 10개, 예전 버전 파일 | 도구가 만듦 |
+| `menus/` | 메뉴(기능)별 페이지 — 위키의 중심 | 에이전트가 조립, AI · 사람이 보완. 에이전트가 쓴 뒤 고친 페이지는 다시 조립할 때 덮어쓰지 않는다 |
 | `tables/` | 테이블별 페이지 | AI 초안, 사람 확인 |
 | `roles/` | 역할(권한)별 페이지 | 추출 데이터 기반 |
-| `data/nodes.json`, `data/edges.json` | 항목과 연결 관계 (시각화 화면이 읽는 데이터) | AI가 갱신 |
 | `data/raw/` | 사람이 DB에서 뽑아 넣은 원본 데이터 (CSV) | 사람이 넣음. AI는 읽기만 |
-| `data/skeleton-nodes.json`, `data/skeleton-edges.json`, `data/skeleton-report.md` | 도구가 소스 전체에서 뽑은 뼈대 (후보). 연결에 `loose: true` 가 있으면 호출을 읽지 못해 주소 문자열만으로 이은 것이다. 페이지에 옮길 때는 사본에서 그 호출과 방식(GET/POST)을 직접 확인한다 | 도구가 덮어씀. 손으로 고치지 않음 |
+| `data/skeleton-report.md` | 도구가 소스 전체에서 뽑은 뼈대(`atlas.json` 의 `graph`)의 보고서. 뼈대의 연결에 `loose: true` 가 있으면 호출을 읽지 못해 주소 문자열만으로 이은 것이다. 페이지에 옮길 때는 사본에서 그 호출과 방식(GET/POST)을 직접 확인한다 | 도구가 덮어씀. 손으로 고치지 않음 |
 | `tools/wiki-lint.mjs` | 형식 점검 도구 (Node.js) | 키트 |
 | `tools/wiki-extract.mjs` | 뼈대 추출 도구 (Node.js) | 키트 |
 | `tools/wiki-scan.mjs` | 밖으로 내보낼 파일의 고유 정보 검사 도구 (Node.js) | 키트 |
@@ -46,11 +47,10 @@
 | `data/raw/menus.csv` | 메뉴 이름 자료 (머리줄 `route,name`, 또는 메뉴와 화면의 연결이 DB에 있는 프로젝트는 `name,component` — component 는 화면 파일 경로). 소스에 메뉴 이름이 없을 때 넣으면 뼈대에 이름이 붙는다 | 사람이 넣음. 없어도 된다 |
 | `tools/wiki-agent.mjs` | 메뉴 정리 에이전트. 뼈대로 페이지를 먼저 채우고, 소스를 읽어야 아는 것만 작은 질문으로 물어 답을 소스와 대조한 뒤 받아들인다 | 키트 |
 | `tools/wiki-judge.mjs` | 판정 에이전트. 추정 연결과 잇지 못한 호출을 작은 질문으로 묻고, 근거가 소스에 있는 답만 받아들인다. 절차는 `/wiki-judge` | 키트 |
-| `data/skeleton-open.json` | 도구가 확신하지 못한 것의 목록(추정 연결, 잇지 못한 호출) | 도구가 덮어씀 |
-| `data/judged.json` | 판정 에이전트가 받아들인 판정. 연결에 `judged`가 `ok`면 맞다고 본 것, `no`면 틀리다고 본 것(끊지는 않음), `add`면 에이전트가 이은 것이다 | 도구가 씀. 손으로 고치지 않음 |
-| `agent/` | 에이전트의 진행 상태(질문, 받아들인 답). 지우면 처음부터 다시 묻는다 | 도구가 만듦. 밖으로 내보내지 않음 |
+| `cache/` | 다시 만들 수 있는 것(임베딩, 모델 답 캐시, 임시 목록). 지워도 된다 | 도구가 만듦. 밖으로 내보내지 않음 |
 | `tools/wiki-atlas.mjs`, `tools/atlas-template.html` | 시각화 화면 생성 도구 (Node.js) | 키트 |
-| `data/links.json` | 사람이 그림에서 끊고·잇고·확인한 연결. 도구가 뽑을 때마다 뼈대 위에 다시 적용한다. 연결에 `manual` 이 있으면 사람이 이었거나(`add`) 맞다고 확인한(`ok`) 것이다. 사람의 판단이므로 그대로 따르고, 소스와 다르게 보이면 고치지 말고 사용자에게 알린다 | 그림이 씀. AI는 고치지 않음 |
+| `tools/store.mjs`, `tools/wiki-store.mjs` | `atlas.json` 읽기 · 합치기 · 백업, AI 가 확인한 것 넣기 | 키트 |
+| `data/links.json` | 그림을 파일로 직접 열고 고쳤을 때 브라우저가 쓰는 받은 편지함. 도구가 다음에 `atlas.json` 의 `edits` 로 옮긴다. 고친 연결에 `manual` 이 있으면 사람이 이었거나(`add`) 맞다고 확인한(`ok`) 것이다. 사람의 판단이므로 그대로 따르고, 소스와 다르게 보이면 고치지 말고 사용자에게 알린다 | 그림이 씀. AI는 고치지 않음 |
 | `sql/` | 테이블 정의서를 DB에서 뽑는 쿼리 (DB 종류별). 사람이 DB 도구에서 실행한다 | 키트. AI는 실행하지 않음 |
 | `data/raw/columns.csv`, `tables.csv`, `fk.csv` | DB에서 뽑은 컬럼(타입·기본 키·설명), 테이블 설명, 선언된 FK. 있으면 영향도·데이터 구조 화면에 나온다. 실제 이름이 들어 있다 | 사람이 넣음. 없어도 된다. 밖으로 내보내지 않음 |
 | `data/skeleton-relations.csv` | 테이블 사이의 관계 후보. SQL의 조인 조건에서 찾은 것과 DB에 선언된 것을 합친 목록. 방향을 모르면 `unknown` 이다. 추측해서 채우지 않는다 | 도구가 덮어씀 |
@@ -127,27 +127,22 @@
 
 1. `index.md`에서 관련 페이지를 찾아 읽고, 그 내용을 근거로 답한다.
 2. 답 끝에 근거 페이지를 적는다. (예: 근거: `menus/order-list.md`)
-3. 위키에 없으면 "위키에 없음"이라고 밝힌 뒤, 뼈대(`data/skeleton-*.json`, `data/skeleton-report.md`)에서 찾아 "자동 추출 결과이며 확인 전"이라고 밝히고 답한다. 소스를 봐야 하면 `node tools/wiki-context.mjs <관련 메뉴>`로 사본을 가져와 확인하고 출처를 붙인다.
+3. 위키에 없으면 "위키에 없음"이라고 밝힌 뒤, 뼈대(`atlas.json` 의 `graph`, `data/skeleton-report.md`)에서 찾아 "자동 추출 결과이며 확인 전"이라고 밝히고 답한다. 소스를 봐야 하면 `node tools/wiki-context.mjs <관련 메뉴>`로 사본을 가져와 확인하고 출처를 붙인다.
 4. 소스에서도 확인하지 못하면 모른다고 답하고 `log.md`의 "답 못 한 질문"에 추가한다. 지어내지 않는다.
 5. 위키에 없던 내용을 소스에서 확인했다면, 해당 페이지에 반영할지 물어본다.
 
 ## 데이터 파일 형식
 
-`data/nodes.json` — 항목 목록
+`atlas.json` 은 손으로 고치지 않는다. 소스에서 확인한 항목과 연결은 작은 JSON 파일에 써서 넣는다:
 
 ```json
-[
-  { "id": "menu:M110", "type": "menu", "name": "주문 목록", "page": "menus/order-list.md", "source": "FE:src/router/index.js:4" }
-]
+{
+  "nodes": [ { "id": "menu:M110", "type": "menu", "name": "주문 목록", "page": "menus/order-list.md", "source": "FE:src/router/index.js:4" } ],
+  "edges": [ { "from": "menu:M110", "to": "screen:order/OrderList.vue", "type": "opens", "source": "FE:src/router/index.js:4" } ]
+}
 ```
 
-`data/edges.json` — 연결 관계
-
-```json
-[
-  { "from": "menu:M110", "to": "screen:order/OrderList.vue", "type": "opens", "source": "FE:src/router/index.js:4" }
-]
-```
+`node tools/wiki-store.mjs put <파일.json>` — `atlas.json` 의 `verified` 에 합친다(같은 `id`, 같은 연결은 고쳐 쓴다). 넣은 파일은 지운다.
 
 `id` 짓는 법 — 같은 대상은 언제나 같은 `id`가 되어야 한다.
 
@@ -177,7 +172,7 @@
 
 ### 뼈대(skeleton)와 확정 데이터의 구분
 
-- `data/skeleton-*.json`은 도구가 정규식으로 뽑은 **후보**다. 빠진 연결이 있을 수 있다.
-- `data/nodes.json`, `data/edges.json`은 메뉴를 정리하며 소스에서 **확인한 것**만 담는다.
+- `atlas.json` 의 `graph` 는 도구가 정규식으로 뽑은 **후보**다. 빠진 연결이 있을 수 있다.
+- `atlas.json` 의 `verified` 는 메뉴를 정리하며 소스에서 **확인한 것**만 담는다.
 - 뼈대의 내용을 확인 없이 확정 데이터나 페이지로 옮기지 않는다.
 - 질문에 뼈대만으로 답할 때는 "자동 추출 결과이며 확인 전"이라고 밝힌다.

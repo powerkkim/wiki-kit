@@ -9,7 +9,7 @@ description: 위키의 연결 데이터로 한 장짜리 시각화 화면(atlas.
 
 ## 실행
 
-1. `data/skeleton-nodes.json`이 없거나 소스가 바뀐 지 오래됐으면 먼저 `node tools/wiki-extract.mjs`를 실행한다.
+1. `atlas.json`이 없거나 소스가 바뀐 지 오래됐으면 먼저 `node tools/wiki-extract.mjs`를 실행한다.
 2. `node tools/wiki-atlas.mjs`를 실행한다. Node.js가 없으면 그 사실을 알리고 멈춘다.
 3. 사용자에게 위키 폴더의 `atlas.html`을 브라우저로 열라고 안내한다.
 

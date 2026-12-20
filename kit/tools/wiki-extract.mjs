@@ -1,7 +1,7 @@
-// wiki-extract v0.23 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.24 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
-// 소스는 읽기만 한다. 결과는 data/skeleton-*.json(뼈대, 미결 목록), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
+// 소스는 읽기만 한다. 결과는 atlas.json(뼈대, 미결 목록, 이전 형식의 표), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
 // 정규식 기반이라 놓치는 것이 있다. 결과는 "후보"이며, 페이지에 옮기기 전에 소스에서 확인한다.
 //
 // 범위: config.local.md 의 "소스 위치"는 연결을 따라가려고 읽는 전체 범위,
@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadRaw, buildRelations, relationsCsv, loadLinks, applyLinks } from './raw.mjs'
+import { loadStore, updateStore, backupStore, retireLegacy, legacyMaps, legacyMeta, STORE } from './store.mjs'
 
 const root = process.cwd()
 const t0 = Date.now()
@@ -28,6 +29,8 @@ for (const line of section('소스 위치').split('\n')) {
   const m = line.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|[^|]*\|\s*([^|]+?)\s*\|\s*$/)
   if (m && !m[2].startsWith('{') && m[2] !== '경로') aliases[m[1]] = path.resolve(root, m[2])
 }
+// 메뉴 방식: "단순"이면 라우트 하나를 메뉴 하나로 본다 (딸린 화면으로 묶지 않고, 라우트에 없는 화면을 메뉴로 만들지 않는다)
+const menuSimple = /^단순/m.test(((config.split(/^##\s*메뉴 방식.*$/m)[1] ?? '').split(/^## /m)[0]).split('\n').map((l) => l.replace(/^\s*[-*|]\s*/, '').trim()).join('\n'))
 if (!Object.keys(aliases).length) { console.error('config.local.md 의 "소스 위치" 표에 별칭과 경로가 없다.'); process.exit(1) }
 const scope = {} // 별칭 -> [포함 경로]
 for (const line of section('담당 범위').split('\n')) {
@@ -633,6 +636,10 @@ function analyze(f) {
     if (!e.indirect && /^export\s+(?:default\s+(?:new\s+)?(?:class\b|\{)|(?:const|let|var)\s+\w+[^=\n]*=\s*(?:\{|new\s+class\b)|class\s)/.test(seg)) {
       const ms = [...seg.matchAll(/^[ \t]+(?:public\s+|private\s+|static\s+|readonly\s+)*(?:async\s+)?(\w+)\s*(?:\([^)]*\)\s*(?::\s*[^={\n]+)?\{|[:=]\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::\s*[^=\n]+?)?=>|:\s*(?:async\s+)?function\b)/gm)]
       ms.forEach((mm, j) => { if (mm[1] !== 'constructor') e.members.set(mm[1], { from: from + mm.index, to: from + (j + 1 < ms.length ? ms[j + 1].index : seg.length) }) })
+      if (!ms.length) { // 한 줄에 쓴 객체: export default { list: (g) => http.get(...), get: (id) => ... }
+        const one = [...seg.matchAll(/[{,]\s*(?:async\s+)?(\w+)\s*(?::\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>|:\s*(?:async\s+)?function\b|\([^)]*\)\s*\{)/g)]
+        one.forEach((mm, j) => e.members.set(mm[1], { from: from + mm.index, to: from + (j + 1 < one.length ? one[j + 1].index : seg.length) }))
+      }
     }
     mod.exports.set(name, e)
   })
@@ -791,6 +798,31 @@ function usesIn(mod, from, to) { // 이 구간에서 쓰는, 다른 모듈에서
   }
   return out
 }
+// ================= 프론트의 기본 주소 (axios baseURL) =================
+// axios.create({ baseURL }) 나 axios.defaults.baseURL 에 적힌 앞부분. 값이 환경 변수면 프론트 폴더의 .env 계열 파일에서 읽는다.
+// 호출 주소에 이 앞부분이 빠져 있으면 붙여서 컨트롤러와 맞춘다 (예: http.get('/eco') + baseURL '/api' → GET /api/eco).
+let baseUrls = null
+function frontBaseUrls() {
+  if (baseUrls) return baseUrls
+  const found = new Map() // 앞부분 -> 출처
+  const envVal = (name) => {
+    for (const dir of Object.values(aliases)) for (const f of ['.env', '.env.development', '.env.local', '.env.production']) {
+      const p = path.join(dir, f); if (!fs.existsSync(p)) continue
+      const m = read(p).match(new RegExp(`^\\s*${name}\\s*=\\s*['"]?([^'"\\r\\n#]*)`, 'm')); if (m) return m[1].trim()
+    }
+    return null
+  }
+  const pathOf = (v) => { v = String(v ?? '').trim(); if (!v) return null; v = v.replace(/^https?:\/\/[^/]+/i, ''); v = ('/' + v).replace(/\/+/g, '/').replace(/\/$/, ''); return v && v !== '/' ? v : null }
+  for (const f of feFiles) {
+    if (!/\.(js|ts)$/.test(f)) continue
+    const t = read(f); if (!/baseURL/.test(t)) continue
+    for (const m of t.matchAll(/\bbaseURL\s*[:=]\s*(?:(['"`])([^'"`]*)\1|((?:import\.meta\.env|process\.env)\.(\w+)))/g)) {
+      const v = m[2] ?? envVal(m[4]); const p = pathOf(v); if (p && !found.has(p)) found.set(p, src(f, lineAt(t, m.index)))
+    }
+  }
+  baseUrls = found
+  return found
+}
 let matchHow = null // 방금 맞춘 방법: null 이면 방식과 주소가 그대로 맞았다
 function apiNodeFor(call, screenFile) {
   const key = `${call.verb} ${normUrl(call.url)}`
@@ -801,6 +833,11 @@ function apiNodeFor(call, screenFile) {
   if (call.verb === 'ANY') { // 방식을 모르는 호출: 주소가 같은 API가 하나뿐이면 그것이다
     const same = [...apiByKey.keys()].filter((k) => k.slice(k.indexOf(' ') + 1) === nu)
     if (same.length === 1) return apiByKey.get(same[0])
+  }
+  { // 프론트의 기본 주소를 붙이면 맞는 경우. 기본 주소가 하나뿐이면 확실, 여럿이면 어느 인스턴스로 부르는지 몰라 추정으로 둔다
+    const bases = [...frontBaseUrls()].filter(([b]) => !nu.startsWith(b + '/') && nu !== b)
+    const hits = bases.map(([b, at]) => ({ b, at, k: `${call.verb} ${(b + nu).replace(/\/+/g, '/')}` })).filter((h) => apiByKey.has(h.k))
+    if (hits.length) { if (frontBaseUrls().size > 1) matchHow = { why: `프론트의 기본 주소가 ${frontBaseUrls().size}개라 그중 ${hits[0].b} 를 붙여 맞췄다 (${hits[0].at})` }; return apiByKey.get(hits[0].k) }
   }
   const tail = [...apiByKey.keys()].filter((k) => { const [v, u] = [k.slice(0, k.indexOf(' ')), k.slice(k.indexOf(' ') + 1)]; return (v === call.verb || v === 'ANY') && (u.endsWith(nu) || nu.endsWith(u)) && Math.min(u.length, nu.length) > 4 })
   if (tail.length === 1) { const u = tail[0].slice(tail[0].indexOf(' ') + 1), pre = u.length >= nu.length ? `BE ${u.slice(0, u.length - nu.length)}` : `FE ${nu.slice(0, nu.length - u.length)}`; matchHow = { why: `주소의 뒷부분만 같다 (${pre.startsWith('BE') ? '백엔드' : '화면'} 쪽 앞에 ${pre.slice(3)} 가 더 있다)`, pre }; return apiByKey.get(tail[0]) }
@@ -943,7 +980,7 @@ for (const f of feFiles) {
     if (r.name) { if (byName.has(r.name) && byName.get(r.name).full !== r.full) notes.routeDup.push({ file: r.f, text: `라우트 이름 ${r.name} 이 둘이다: ${byName.get(r.name).full} (${src(byName.get(r.name).f, byName.get(r.name).line)}), ${r.full} (${src(r.f, r.line)})` }); else byName.set(r.name, r) }
     byPath.set(r.full, r)
   }
-  const ownerOf = (r, hop = 0) => { const p = r.parentRef && (byName.get(r.parentRef) ?? byPath.get(r.parentRef)); return p && p !== r && hop < 4 ? ownerOf(p, hop + 1) : r }
+  const ownerOf = (r, hop = 0) => { if (menuSimple) return r; const p = r.parentRef && (byName.get(r.parentRef) ?? byPath.get(r.parentRef)); return p && p !== r && hop < 4 ? ownerOf(p, hop + 1) : r }
   const menuIdOf = new Map()
   for (const r of routes) { // 메뉴: 다른 라우트를 가리키지 않는 라우트
     if (ownerOf(r) !== r) continue
@@ -990,7 +1027,7 @@ for (const f of feFiles) if (f.endsWith('.vue') && inScope(f) && !screenSeen.has
   const reached = new Set(), st = [...nodes.values()].filter((n) => n.type === 'menu').map((n) => n.id)
   while (st.length) { const x = st.pop(); if (reached.has(x)) continue; reached.add(x); st.push(...(next.get(x) ?? [])) }
   for (const n of [...nodes.values()]) {
-    if (n.type !== 'screen' || n.outside || reached.has(n.id)) continue
+    if (menuSimple || n.type !== 'screen' || n.outside || reached.has(n.id)) continue
     const key = n.id.slice(7).replace(/\.vue$/i, '').replace(/\/index$/i, ''), parts = key.toLowerCase().split('/')
     let csv = null
     for (let k = 0; k < parts.length && !csv; k++) csv = menuByComp.get(parts.slice(k).join('/')) ?? null // 설정한 값이 경로의 뒷부분과 같으면 맞는 것으로 본다
@@ -1007,15 +1044,17 @@ const links = loadLinks(root)
 // 주소의 뒷부분만 맞은 연결: 같은 앞부분이 여러 연결에서 되풀이되면 공통 접두어(기본 주소, 게이트웨이 경로)이므로 확실한 것으로 본다
 { const preN = new Map(); for (const e of edges.values()) if (e.pre) preN.set(e.pre, (preN.get(e.pre) ?? 0) + 1)
   for (const e of edges.values()) if (e.pre) { if (preN.get(e.pre) >= 3) delete e.why; delete e.pre } }
-// 에이전트의 판정 (data/judged.json, tools/wiki-judge.mjs 가 쓴다): 추정 연결에만 적용한다. 사람이 고친 것이 그 뒤에 적용되어 우선한다
+// 에이전트의 판정 (atlas.json 의 judged, tools/wiki-judge.mjs 가 쓴다): 추정 연결에만 적용한다. 사람이 고친 것이 그 뒤에 적용되어 우선한다
 const judged = { ok: 0, no: 0, add: 0 }, judgedMiss = new Set()
-try {
-  for (const j of JSON.parse(fs.readFileSync(path.join(root, 'data/judged.json'), 'utf8')).items ?? []) {
+let store0 = null
+try { store0 = loadStore(root) } catch (e) { console.error(e.message); process.exit(1) } // 판정·고친 연결·메모를 담고 있다. 읽지 못하면 덮어쓰지 않도록 멈춘다
+{
+  for (const j of store0.judged ?? []) {
     const k = `${j.from}|${j.to}|${j.type}`, e = edges.get(k)
     if (j.op === 'add') { if (!nodes.has(j.from) || !nodes.has(j.to)) continue; judgedMiss.add(`${j.from}|${j.miss}`); if (!e) { edges.set(k, { from: j.from, to: j.to, type: j.type, source: j.at, auto: true, judged: 'add', ...(j.reason ? { note: j.reason } : {}) }); judged.add++ } }
     else if (e?.why && (j.op === 'ok' || j.op === 'no')) { e.judged = j.op; if (j.reason) e.note = j.reason; judged[j.op]++ }
   }
-} catch (e) { /* 판정 파일이 없으면 넘어간다 */ }
+}
 const fixed = applyLinks(edges, (id) => nodes.has(id), links.edits)
 const E0 = [...edges.values()]
 const outMap = new Map(), inMap = new Map()
@@ -1066,6 +1105,8 @@ function profile() {
   out.push(['SQL 방식', `MyBatis XML 매퍼 ${xmlMappers.length}개, 어노테이션 SQL·JPA는 "지원하지 않는 것" 목록 참고`])
   out.push(['전체 SQL 문 / 테이블', `${sqlIds.size} / ${[...nodes.values()].filter((n) => n.type === 'table').length}`])
   out.push(['라우트(메뉴 후보)', `${menus.length}`])
+  out.push(['프론트 기본 주소', [...frontBaseUrls()].map(([b, at]) => `${b} (${at})`).join(', ') || '없음 (호출 주소를 그대로 컨트롤러와 맞춘다)'])
+  out.push(['메뉴 방식', menuSimple ? '단순 (라우트 하나 = 메뉴 하나)' : '라우트 (딸린 화면은 목록 메뉴에 묶는다)'])
   out.push(['경로 별칭', [...new Set([...pathAlias.values()].flat().map(([p, d]) => `${p} → ${d}`))].join(', ') || '없음'])
   return out
 }
@@ -1073,8 +1114,6 @@ const authTables = [...nodes.values()].filter((n) => n.type === 'table' && /(MEN
 
 // ================= 결과 =================
 fs.mkdirSync(path.join(root, 'data'), { recursive: true })
-fs.writeFileSync(path.join(root, 'data/skeleton-nodes.json'), JSON.stringify(N, null, 2) + '\n')
-fs.writeFileSync(path.join(root, 'data/skeleton-edges.json'), JSON.stringify(E, null, 2) + '\n')
 // 테이블 사이의 관계: 조인 조건에서 찾은 것 + DB에 선언된 것 (data/raw/fk.csv). 엑셀로 열어 볼 수 있게 CSV 로도 남긴다.
 const rawDb = loadRaw(root)
 const relations = buildRelations(N.filter((n) => n.type === 'sql'), rawDb)
@@ -1146,7 +1185,25 @@ const rows = myMenus.map((m) => {
 })
 const list = (title, arr, max = 200) => `## ${title} (${arr.length}건)\n\n${arr.length ? arr.slice(0, max).map((x) => `- ${x}`).join('\n') + (arr.length > max ? `\n- … 외 ${arr.length - max}건` : '') : '없음'}\n`
 const scopeText = hasScope ? Object.entries(scope).map(([a, ps]) => ps.map((p) => `${a}:${p || '(전체)'}`).join(', ')).join(', ') : '전체 (담당 범위를 지정하지 않음)'
-fs.writeFileSync(path.join(root, 'data/skeleton-open.json'), JSON.stringify(openItems, null, 2) + '\n')
+// ---------- atlas.json: 데이터 원본 하나 ----------
+// 도구가 뽑은 부분(graph·open·relations·이전 형식의 표)만 새로 쓰고, 사람의 수정·판정·확인·에이전트 답·메모는 그대로 둔다
+const backedUp = backupStore(root)
+{
+  const unmatchedOld = {
+    frontendCalls: [...new Set(notes.unmatched.filter((x) => x.call).map((x) => `${x.call.verb} ${x.call.url}`))].sort(),
+    sqlNotInXml: [...new Set(notes.unresolvedJava.map((x) => x.text.match(/→ (\S+)/)?.[1]).filter(Boolean))].sort(),
+    sqlWithoutTable: N.filter((n) => n.type === 'sql' && !E.some((e) => e.from === n.id && (e.type === 'reads' || e.type === 'writes'))).map((n) => n.name).sort(),
+  }
+  const maps = legacyMaps(N, E, rawDb)
+  // 쓰기 직전에 새로 읽어 도구 칸만 바꾼다: 뽑는 동안 그림에서 저장한 고친 연결 · 메모 · 판정을 덮지 않도록
+  updateStore(root, (st) => {
+    st.graph = { nodes: N, edges: E }; st.open = openItems; st.relations = relations
+    Object.assign(st, maps)
+    st.meta = legacyMeta(maps, { name: hasScope ? Object.values(scope).flat().map((p) => p.split('/').pop()).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') : '', unmatched: unmatchedOld, warnings: [] })
+    st.meta.extractedAt = today
+  })
+}
+const retired = retireLegacy(root)
 fs.writeFileSync(path.join(root, 'data/skeleton-report.md'), `# 뼈대 추출 결과
 
 - 추출일: ${today}
@@ -1186,7 +1243,7 @@ DB에 FK가 없어도 SQL이 테이블을 잇는 방식에서 관계를 찾는�
 
 ## 연결의 등급
 
-도구가 연결마다 등급을 매긴다. 사람이 볼 것은 "추정"과 "잇지 못한 곳"뿐이다. 목록은 \`data/skeleton-open.json\`에 있고, 그림의 [데이터 점검]에 나온다.
+도구가 연결마다 등급을 매긴다. 사람이 볼 것은 "추정"과 "잇지 못한 곳"뿐이다. 목록은 \`atlas.json\`의 \`open\`에 있고, 그림의 [데이터 점검]에 나온다.
 
 | 등급 | 수 | 뜻 |
 |---|---|---|
@@ -1211,7 +1268,7 @@ ${looseCalls.length ? looseCalls.slice(0, 30).map((e) => `- ${byId.get(e.from)?.
 
 ## 사람이 고친 연결
 
-그림(atlas)의 "고치기"에서 끊고·잇고·확인한 것이다. \`data/links.json\` 에 있고 뽑을 때마다 다시 적용한다. 고치는 일은 그림에서 한다.
+그림(atlas)의 "고치기"에서 끊고·잇고·확인한 것이다. \`atlas.json\`의 \`edits\`에 있고 뽑을 때마다 다시 적용한다. 고치는 일은 그림에서 한다.
 
 | 항목 | 값 |
 |---|---|
@@ -1291,4 +1348,5 @@ if (infos.length) console.log(`알림 ${infos.length}건:\n` + infos.map((w) => 
 console.log(`화면→API 연결 ${myCalls.length}개 (호출을 읽음 ${myCalls.length - looseCalls.length}, 주소 문자열로 추정 ${looseCalls.length})`)
 console.log(`테이블 관계 ${relations.length}개 (조인에서 ${relations.filter((r) => r.basis !== 'db').length}, DB 선언 ${relations.filter((r) => r.basis !== 'join').length})`)
 console.log(`연결 등급: 확실 ${myEdges.length - guessEdges.length} (${surePct}), 추정 ${guessEdges.length}, 잇지 못한 곳 ${missN}`)
-console.log('결과: data/skeleton-nodes.json, data/skeleton-edges.json, data/skeleton-relations.csv, data/skeleton-report.md')
+console.log(`결과: ${STORE} (데이터 원본), data/skeleton-report.md, data/skeleton-relations.csv${backedUp ? ` — 직전 파일은 ${backedUp}` : ''}`)
+if (retired) console.log(`예전 버전의 데이터 파일(data/skeleton-*.json, links.json, judged.json, nodes.json, edges.json, agent/)을 ${STORE} 로 옮기고 ${retired} 로 치웠다.`)

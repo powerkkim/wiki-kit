@@ -12,8 +12,8 @@ description: 도구가 확신하지 못한 연결(추정 연결, 잇지 못한 �
 1. `node tools/wiki-judge.mjs start` — 질문 목록을 만들고 필요한 파일의 사본을 가져온다. "물을 것이 없다"가 나오면 끝이다.
 2. 질문이 없어질 때까지 되풀이한다.
    - `node tools/wiki-judge.mjs next` 로 질문 하나를 본다. 질문 안에 줄 번호가 붙은 소스가 들어 있다.
-   - 답을 JSON 으로 `agent/answer.json` 에 쓴다. 질문에 적힌 형식 그대로 쓴다.
-   - `node tools/wiki-judge.mjs submit agent/answer.json` — 도구가 근거(quote)가 그 소스에 실제로 있는지 대조한다. "다시 묻는다"가 나오면 `next`로 다시 본다.
+   - 답을 JSON 으로 `cache/answer.json` 에 쓴다. 질문에 적힌 형식 그대로 쓴다.
+   - `node tools/wiki-judge.mjs submit cache/answer.json` — 도구가 근거(quote)가 그 소스에 실제로 있는지 대조한다. "다시 묻는다"가 나오면 `next`로 다시 본다.
 3. 질문이 끝나면 도구가 뼈대와 그림에 판정을 반영한다. 결과 한 줄(맞다·틀리다·이음·가리지 못함의 수)을 사용자에게 알린다.
 
 ## 판정하는 법
@@ -21,7 +21,7 @@ description: 도구가 확신하지 못한 연결(추정 연결, 잇지 못한 �
 - 보여준 소스에 있는 것만 근거로 삼는다. 주소를 만드는 상수의 값이 보여준 범위에 없으면, `node tools/wiki-context.mjs --find <상수가 있을 만한 파일 이름>` 으로 찾아 `--file` 로 사본을 가져와 읽은 뒤 판정해도 된다. 그래도 알 수 없으면 `unknown`(또는 `null`)으로 답한다.
 - **모르면 모른다고 답한다.** 그럴듯해 보인다는 이유로 `yes`라고 하지 않는다. `unknown`은 실패가 아니다. 사람이 본다.
 - `no`라고 답해도 도구는 연결을 끊지 않는다. 표시만 붙여 사람이 먼저 보게 한다.
-- 질문을 건너뛰거나 `agent/judge.json`, `data/judged.json`을 손으로 고치지 않는다.
+- 질문을 건너뛰거나 `atlas.json` 을 손으로 고치지 않는다.
 - 프로젝트 폴더는 열지 않는다. 사본(`context/src/`)만 읽는다.
 
 ## 묻지 않는 것

@@ -22,8 +22,9 @@
 // 프로젝트 폴더는 읽지 않는다. 소스는 tools/wiki-context.mjs 가 가져온 사본(context/src/)에서만 읽는다.
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { loadStore, updateStore } from './store.mjs'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 
 const root = process.cwd()
 const args = process.argv.slice(2), cmd = args[0]
@@ -31,14 +32,16 @@ const opt = (n, d = null) => { const i = args.indexOf(n); return i >= 0 ? args[i
 const rest = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && !(arr[i - 1] ?? '').startsWith('--')).join(' ').trim()
 const fail = (m) => { console.error(m); process.exit(1) }
 if (!fs.existsSync(path.join(root, 'CLAUDE.md')) || !fs.existsSync(path.join(root, 'config.local.md'))) fail('위키 폴더에서 실행한다. (CLAUDE.md 와 config.local.md 가 있는 폴더)')
-const agentDir = path.join(root, 'agent'), srcRoot = path.join(root, 'context', 'src')
+const srcRoot = path.join(root, 'context', 'src')
 const readJson = (p, d = null) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const today = localDate()
 
 // ---------- 뼈대 ----------
-const nodes = readJson(path.join(root, 'data/skeleton-nodes.json')), edges = readJson(path.join(root, 'data/skeleton-edges.json'))
-if (!nodes || !edges) fail('뼈대 데이터가 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
+let store0
+try { store0 = loadStore(root) } catch (e) { fail(e.message) }
+const nodes = store0.graph.nodes, edges = store0.graph.edges
+if (!nodes.length) fail('뼈대 데이터가 없다. node tools/wiki-extract.mjs 를 먼저 실행한다.')
 const byId = new Map(nodes.map((n) => [n.id, n]))
 const outE = new Map(), inE = new Map()
 for (const e of edges) { (outE.get(e.from) ?? outE.set(e.from, []).get(e.from)).push(e); (inE.get(e.to) ?? inE.set(e.to, []).get(e.to)).push(e) }
@@ -46,7 +49,6 @@ const lineOf = (s) => Number(String(s ?? '').split(':').pop()) || 0
 const fileOf = (s) => String(s ?? '').replace(/:\d+$/, '')
 const myMenus = nodes.filter((n) => n.type === 'menu' && !n.outside)
 const slugOf = (m) => (m.routeName ?? m.route ?? m.id.slice(5)).replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'menu'
-const stateFile = (m) => path.join(agentDir, slugOf(m) + '.json')
 function findMenu(q) {
   const keys = (n) => [n.id, n.id.slice(5), n.name, n.route, n.routeName, slugOf(n)].filter(Boolean).map((v) => v.toLowerCase())
   const k = q.toLowerCase()
@@ -208,11 +210,11 @@ function submit(state, raw) {
   save(state)
   return { task: t, ...res, retry }
 }
-const save = (state) => { fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(stateFile(byId.get(state.menu)), JSON.stringify(state, null, 1) + '\n') }
-const loadState = (m) => readJson(stateFile(m))
+// 메뉴마다의 질문과 받아들인 답은 atlas.json 의 agent 에 둔다 (메뉴 페이지는 여기서 다시 만든다)
+const save = (state) => updateStore(root, (d) => { d.agent[slugOf(byId.get(state.menu))] = state })
+const loadState = (m) => loadStore(root).agent[slugOf(m)] ?? null
 function currentState() { // 진행 중인 메뉴 (질문이 남은 것 중 가장 먼저 만든 것)
-  if (!fs.existsSync(agentDir)) return null
-  const all = fs.readdirSync(agentDir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(agentDir, f))).filter((s) => s && byId.has(s.menu))
+  const all = Object.values(loadStore(root).agent ?? {}).filter((s) => s && byId.has(s.menu))
   return all.filter((s) => s.tasks.some((t) => t.status === 'pending')).sort((a, b) => a.started.localeCompare(b.started) || a.order - b.order)[0] ?? null
 }
 const facts = (state, kind) => state.tasks.filter((t) => t.kind === kind).flatMap((t) => t.accepted ?? [])
@@ -441,16 +443,16 @@ ${todo.map((t) => `- ${t}`).join('\n')}
 }
 function writeCommon() { // 공통 범위가 없으면 아무것도 하지 않는다. 사람이 고친 공통 페이지는 덮어쓰지 않는다
   if (!nodes.some((n) => n.common)) return null
-  const pf = path.join(root, 'common.md'), sf = path.join(agentDir, 'common.json'), text = buildCommon(), norm = (t) => t.replace(/\r\n?/g, '\n'), sum = (t) => createHash('sha1').update(norm(t)).digest('hex')
-  const cur = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : null, st = readJson(sf, {})
+  const pf = path.join(root, 'common.md'), text = buildCommon(), norm = (t) => t.replace(/\r\n?/g, '\n'), sum = (t) => createHash('sha1').update(norm(t)).digest('hex')
+  const cur = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : null, st = loadStore(root).agent?._common ?? {} // 공통 페이지의 상태 (메뉴가 아니라 menu 칸이 없다)
   if (cur != null && norm(cur) !== norm(text) && sum(cur) !== st.pageSum && !args.includes('--force')) { console.log('common.md: 손으로 고친 페이지라 덮어쓰지 않았다. 새로 조립하려면 node tools/wiki-agent.mjs build --force'); return 'common.md' }
-  fs.writeFileSync(pf, text); fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ pageSum: sum(text) }) + '\n')
+  fs.writeFileSync(pf, text); updateStore(root, (d) => { d.agent._common = { pageSum: sum(text) } })
   return 'common.md'
 }
 function writeAll(menu, state) {
   const slug = slugOf(menu), rel = `menus/${slug}.md`
   fs.mkdirSync(path.join(root, 'menus'), { recursive: true })
-  // 에이전트가 마지막으로 쓴 뒤에 누가 고친 페이지는 덮어쓰지 않는다 (--force 를 주면 덮어쓴다)
+  // 에이전트가 마지막으로 쓴 뒤에 사람이나 AI(/wiki-menu 의 보완)가 고친 페이지는 덮어쓰지 않는다 (--force 를 주면 덮어쓴다)
   const pf = path.join(root, rel), text = buildPage(menu, state), norm = (t) => t.replace(/\r\n?/g, '\n'), sum = (t) => createHash('sha1').update(norm(t)).digest('hex')
   const cur0 = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : null
   if (cur0 != null && norm(cur0) !== norm(text) && sum(cur0) !== state.pageSum && !args.includes('--force')) {
@@ -459,11 +461,11 @@ function writeAll(menu, state) {
   }
   fs.writeFileSync(pf, text)
   state.pageSum = sum(text); save(state)
-  // 데이터: 이 메뉴 항목에 페이지를 건다
-  const nf = path.join(root, 'data/nodes.json'), list = readJson(nf, [])
-  const cur = list.find((n) => n.id === menu.id)
-  if (cur) cur.page = rel; else list.push({ id: menu.id, type: 'menu', name: menu.name, page: rel, source: menu.source, ...(menu.route ? { route: menu.route } : {}) })
-  fs.writeFileSync(nf, JSON.stringify(list, null, 2) + '\n')
+  // 데이터: 이 메뉴 항목에 페이지를 건다 (atlas.json 의 verified)
+  updateStore(root, (d) => {
+    const list = d.verified.nodes, cur = list.find((n) => n.id === menu.id)
+    if (cur) cur.page = rel; else list.push({ id: menu.id, type: 'menu', name: menu.name, page: rel, source: menu.source, ...(menu.route ? { route: menu.route } : {}) })
+  })
   // 목차: 메뉴 표와 진행 현황을 실제 페이지에서 다시 만든다
   const ixf = path.join(root, 'index.md')
   if (fs.existsSync(ixf)) {

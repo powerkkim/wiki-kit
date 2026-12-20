@@ -65,11 +65,18 @@ const CASES = [
     tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
     joinsNot: ['TB_REF.XA_ID=TB_XB.ID', 'TB_REF.XB_ID=TB_XA.ID', 'TB_MAIN.ID=TB_SUB.NAME_ID', 'TB_NAME.ID=TB_SUB.MAIN_ID', 'TB_ORD.AMT=TB_ORD.TAX', 'RECENT.CUST_ID=TB_CUST.ID', 'TB_CUST.ID=TB_ORD.ID', 'TB_MG_S.NM=TB_MG_T.NM', 'TB_UP_A.B_NM=TB_UP_B.NM'],
     joinCount: 23, colsNot: ['TB_ORD.RECENT', 'TB_ORD.TB_CUST', 'TB_ORD.C', 'TB_NA_A.B'], raw: true },
+  { name: 'legacy (이전 atlas 예제와 같은 작성 방식: axios 기본 주소, 한 줄 객체 내보내기, 컴포저블)', fe: 'test/variants/legacy/fe', be: 'test/variants/legacy/be', scope: [],
+    menus: 2, menuNames: ['문서 목록', '문서 상세'], rate: 100,
+    has: ['DocList.vue>api:GET /api/doc', 'CodeSelect.vue>api:GET /api/code/{grpCd}', 'DocForm.vue>api:POST /api/doc', 'DocDetail.vue>api:GET /api/doc/{docNo}', 'DocDetail.vue>api:POST /api/sign/{id}/approve', 'DocList.vue>component:components/common/CodeSelect.vue'],
+    sure: ['DocList.vue>api:GET /api/doc', 'DocForm.vue>api:POST /api/doc', 'DocDetail.vue>api:POST /api/sign/{id}/approve', 'CodeSelect.vue>api:GET /api/code/{grpCd}'],
+    not: ['DocDetail.vue>api:POST /api/sign/{id}/reject', 'DocList.vue>api:POST /api/doc'], report: ['프론트 기본 주소 | /api'] },
+  { name: 'legacy, 메뉴 방식 단순 (라우트 하나 = 메뉴 하나)', fe: 'test/variants/legacy/fe', be: 'test/variants/legacy/be', scope: [], config: '## 메뉴 방식\n\n- 단순\n',
+    menus: 3, menuNames: ['문서 목록', '문서 작성', '문서 상세'], rate: 100, has: ['menu:/doc/new>screen:doc/DocForm.vue'], not: [] },
 ]
 for (const crlf of [false, true]) {
   const base = path.join(tmp, crlf ? 'crlf' : 'lf'), kit = path.join(base, 'wiki-kit')
   copyTree(path.join(repo, 'kit'), path.join(kit, 'kit'), crlf); fs.copyFileSync(path.join(repo, 'install.mjs'), path.join(kit, 'install.mjs'))
-  for (const d of ['sample/sample-frontend', 'sample/sample-backend', 'test/variants/fe', 'test/variants/be']) copyTree(path.join(repo, d), path.join(base, 'src', d), crlf)
+  for (const d of ['sample/sample-frontend', 'sample/sample-backend', 'test/variants/fe', 'test/variants/be', 'test/variants/legacy/fe', 'test/variants/legacy/be']) copyTree(path.join(repo, d), path.join(base, 'src', d), crlf)
   const before = JSON.stringify(listAll(path.join(base, 'src')))
   CASES.forEach((c, i) => {
     console.log(`[${crlf ? 'CRLF' : 'LF'}] ${c.name}`)
@@ -80,7 +87,7 @@ for (const crlf of [false, true]) {
       ok(t.length > 0, `sql/${f} 이 설치되지 않았다`)
       if (f.endsWith('.sql')) { const code = t.replace(/--[^\n]*/g, ''); ok((code.match(/;/g) || []).length === 3 && !/\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|EXEC)\b/i.test(code), `sql/${f}: 쿼리가 3개가 아니거나 조회가 아닌 문장이 있다`) }
     }
-    fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(base, 'src', c.fe)} |\n| BE | 백엔드 | ${path.join(base, 'src', c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`.replace(/\n/g, crlf ? '\r\n' : '\n'))
+    fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(base, 'src', c.fe)} |\n| BE | 백엔드 | ${path.join(base, 'src', c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n${c.config ? '\n' + c.config : ''}`.replace(/\n/g, crlf ? '\r\n' : '\n'))
     if (c.noRoute) { fs.mkdirSync(path.join(wiki, 'data/raw'), { recursive: true }); fs.writeFileSync(path.join(wiki, 'data/raw/menus.csv'), ['route,name,component', '/biz/a,에이 목록,', ',재고 화면,e/views/stock/index', ''].join(crlf ? '\r\n' : '\n')) } // 메뉴가 DB에 있는 경우: 화면 파일로 이름을 준다
     if (c.raw) { // DB에서 뽑아 넣는 파일: 엑셀로 저장한 것(CP949, 따옴표 안의 줄바꿈)과 다른 구분자·머리줄 이름도 읽어야 한다
       const raw = path.join(wiki, 'data/raw'); fs.mkdirSync(raw, { recursive: true })
@@ -92,7 +99,7 @@ for (const crlf of [false, true]) {
     const ex = run(wiki, ['tools/wiki-extract.mjs'])
     ok(ex.code === 0, '추출 실패: ' + ex.out.slice(0, 300))
     if (ex.code !== 0) return
-    const N = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-nodes.json'), 'utf8')), E = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8'))
+    const N = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).graph.nodes, E = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).graph.edges
     const rep = fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8')
     const mine = N.filter((n) => n.type === 'menu' && !n.outside)
     ok(mine.length === c.menus, `담당 메뉴 ${c.menus}개를 기대했는데 ${mine.length}개`)
@@ -108,7 +115,7 @@ for (const crlf of [false, true]) {
     for (const x of c.srcOf ?? []) { const [id, f] = x.split('='); ok(N.find((n) => n.id === id)?.source.includes(f), `구현이 여럿인 서비스의 출처는 인터페이스여야 한다: ${x} (지금: ${N.find((n) => n.id === id)?.source})`) }
     for (const h of c.sure ?? []) ok(edgeOf(h) && !edgeOf(h).why, `확실한 연결에는 추정 이유가 없어야 한다: ${h} (지금: ${edgeOf(h) ? edgeOf(h).why : '연결 없음'})`)
     if (c.guess) {
-      const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')), g = E.filter((e) => e.why && !e.manual && !N.find((n) => n.id === e.from)?.outside)
+      const open = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).open, g = E.filter((e) => e.why && !e.manual && !N.find((n) => n.id === e.from)?.outside)
       ok(open.filter((o) => o.kind === 'guess').length === g.length && open.filter((o) => o.kind === 'guess').every((o) => o.why && o.at && o.from && o.to), '미결 목록의 추정 연결 수가 뼈대와 다르거나 이유·위치가 빠졌다')
       for (const w of c.open ?? []) ok(open.some((o) => o.kind === 'miss' && o.text.includes(w) && o.at), `미결 목록에 잇지 못한 곳이 위치와 함께 있어야 한다: ${w}`)
       for (const w of c.openNot ?? []) ok(!open.some((o) => (o.text ?? '').includes(w)), `미결 목록에 없어야 한다: ${w}`)
@@ -174,7 +181,7 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
   fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(repo, c.fe)} |\n| BE | 백엔드 | ${path.join(repo, c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`)
   const r = spawnSync(process.execPath, ['tools/wiki-extract.mjs'], { cwd: wiki, encoding: 'utf8', env: { ...process.env, WIKI_PRECISE: 'off' } })
   ok(r.status === 0, '추출 실패: ' + (r.stderr || '').slice(-200))
-  const E = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8'))
+  const E = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).graph.edges
   const calls = E.filter((e) => e.type === 'calls' && e.from.startsWith('screen:') || e.type === 'calls' && e.from.startsWith('component:'))
   ok(calls.length > 0 && calls.every((e) => e.loose), '호출 형태 읽기를 껐으면 모든 화면→API 연결이 추정이어야 한다')
   for (const h of ['CListPage.vue>api:POST /api/biz/a/save', 'CListPage.vue>api:DELETE /api/biz/a/remove', 'DListPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove']) { const [f, to] = h.split('>'); ok(E.some((e) => e.from.endsWith('/' + f) && e.to === to), `안전망만으로 이어져야 한다: ${h}`) }
@@ -188,7 +195,7 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
     const x = run(wiki, ['tools/wiki-extract.mjs']); ok(x.code === 0, '추출 실패: ' + x.out.slice(-200))
     const a = run(wiki, ['tools/wiki-agent.mjs', 'start', 'all']); ok(a.code === 0, '페이지 생성 실패: ' + a.out.slice(-300))
     const J = (f) => JSON.parse(fs.readFileSync(path.join(wiki, f), 'utf8'))
-    return { wiki, N: J('data/skeleton-nodes.json'), E: J('data/skeleton-edges.json'), page: (f) => (fs.existsSync(path.join(wiki, f)) ? fs.readFileSync(path.join(wiki, f), 'utf8') : null), rep: fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8') }
+    return { wiki, N: J('atlas.json').graph.nodes, E: J('atlas.json').graph.edges, page: (f) => (fs.existsSync(path.join(wiki, f)) ? fs.readFileSync(path.join(wiki, f), 'utf8') : null), rep: fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8') }
   }
   const off = mk('common-off', false), on = mk('common-on', true)
   const n = (id) => on.N.find((x) => x.id === id)
@@ -217,6 +224,7 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
   ok(fs.readFileSync(path.join(on.wiki, 'index.md'), 'utf8').includes('(common.md)'), '목차에 공통 페이지가 없다')
   const lint = run(on.wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '공통 범위를 적은 위키가 점검을 통과하지 못했다: ' + lint.out.split('\n').filter((l) => l.includes('오류')).slice(0, 4).join(' / '))
   // 사람이 고친 공통 페이지는 덮어쓰지 않는다
+  { const st = JSON.parse(fs.readFileSync(path.join(on.wiki, 'atlas.json'), 'utf8')); ok(st.agent?._common?.pageSum && !fs.existsSync(path.join(on.wiki, 'agent')), '공통 페이지의 상태가 atlas.json 에 없거나 예전 agent 폴더가 생겼다') }
   fs.appendFileSync(path.join(on.wiki, 'common.md'), '\n사람이 적은 줄\n'); run(on.wiki, ['tools/wiki-agent.mjs', 'start', 'all'])
   ok(fs.readFileSync(path.join(on.wiki, 'common.md'), 'utf8').includes('사람이 적은 줄'), '사람이 고친 공통 페이지를 덮어썼다')
   // 공통 범위가 담당 범위 밖이면 멈춘다
@@ -231,7 +239,7 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
   ok(run(repo, ['install.mjs', wiki]).code === 0, '설치 실패')
   fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(repo, c.fe)} |\n| BE | 백엔드 | ${path.join(repo, c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n${c.scope.map(([a, p]) => `| ${a} | ${p} |`).join('\n')}\n`)
   ok(run(wiki, ['tools/wiki-extract.mjs']).code === 0, '추출 실패')
-  const read = () => JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-edges.json'), 'utf8'))
+  const read = () => JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).graph.edges
   const S = 'screen:modules/biz/e/views/EOrphanPage.vue', find = (E, to, type = 'calls') => E.find((e) => e.from === S && e.to === to && e.type === type)
   const before = read()
   ok(find(before, 'api:POST /api/biz/c/avatar')?.loose && find(before, 'api:DELETE /api/biz/a/remove')?.loose && !find(before, 'api:GET /api/biz/b/list'), '시험의 전제가 달라졌다 (고치기 전 연결)')
@@ -249,17 +257,17 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
     ok(!find(E, 'api:POST /api/biz/c/avatar'), `끊은 연결이 다시 나왔다 (${round}회)`)
     ok(find(E, 'api:DELETE /api/biz/a/remove') && !find(E, 'api:DELETE /api/biz/a/remove').loose && find(E, 'api:DELETE /api/biz/a/remove').manual === 'ok', `확인한 추정 연결의 표시가 바뀌지 않았다 (${round}회)`)
     ok(find(E, 'api:GET /api/biz/b/list')?.manual === 'add', `이은 연결이 없다 (${round}회)`)
-    { const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')), g2 = find(E, 'api:GET /api/biz/g/two')
+    { const open = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).open, g2 = find(E, 'api:GET /api/biz/g/two')
       ok(g2?.why && open.some((o) => o.kind === 'guess' && o.to === g2.to), '시험의 전제가 달라졌다 (추정 연결)') }
     ok(E.filter((e) => e.from === S && e.to === 'api:GET /api/biz/b/list').length === 1, '이은 연결이 겹쳐 들어갔다')
     ok(/끊음 \| 1/.test(rep) && /이음 \| 1/.test(rep) && /확인 \| 1/.test(rep) && /적용하지 못한 것 \| 2/.test(rep) && rep.includes('TB_NEW_BY_HAND') && rep.includes('/api/biz/none'), '보고서에 고친 연결과 적용하지 못한 것이 없다')
     ok(/## 경고 \(0건\)/.test(rep), '적용하지 못한 고침은 경고(진행을 막는 것)가 아니라 알림이어야 한다')
   }
   { // 추정 연결을 사람이 확인하면 확실한 것이 되어 미결 목록에서 빠지고, 이유는 남는다
-    const n0 = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')).filter((o) => o.kind === 'guess').length
+    const n0 = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).open.filter((o) => o.kind === 'guess').length
     fs.writeFileSync(path.join(wiki, 'data/links.json'), JSON.stringify({ version: 1, savedAt: '2026-12-13T00:00:01.000Z', edits: [...edits, { op: 'ok', from: S, to: 'api:GET /api/biz/g/two', type: 'calls' }] }, null, 2))
     ok(run(wiki, ['tools/wiki-extract.mjs']).code === 0, '추출 실패')
-    const open = JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-open.json'), 'utf8')).filter((o) => o.kind === 'guess'), e = find(read(), 'api:GET /api/biz/g/two')
+    const open = JSON.parse(fs.readFileSync(path.join(wiki, 'atlas.json'), 'utf8')).open.filter((o) => o.kind === 'guess'), e = find(read(), 'api:GET /api/biz/g/two')
     ok(open.length === n0 - 1 && !open.some((o) => o.from === S && o.to === 'api:GET /api/biz/g/two') && e.manual === 'ok' && e.why, `사람이 확인한 추정 연결이 미결 목록에 남았다 (${n0} → ${open.length})`)
   }
   fs.mkdirSync(path.join(wiki, 'docs'), { recursive: true }); fs.writeFileSync(path.join(wiki, 'docs/업무-설명.md'), '# 업무 설명 시험\n\n사람이 적은 업무 지식\n')
@@ -275,6 +283,7 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
 }
 // 설정 화면 서버 시험도 함께 돌린다
 { console.log('[설정 화면] test/setup.mjs'); const a = run(repo, ['test/setup.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
+{ console.log('[데이터 원본] test/store.mjs'); const a = run(repo, ['test/store.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 { console.log('[판정] test/judge.mjs'); const a = run(repo, ['test/judge.mjs']); const m = a.out.match(/통과 (\d+)건, 실패 (\d+)건/); if (m) { pass += Number(m[1]); fail += Number(m[2]) } else fail++; if (!m || Number(m[2])) console.log(a.out.split('\n').filter((l) => l.includes('✗')).join('\n') || a.out.slice(-300)) }
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)
 process.exit(fail ? 1 : 0)

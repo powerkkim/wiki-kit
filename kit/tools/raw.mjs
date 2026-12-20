@@ -2,6 +2,7 @@
 // wiki-extract 와 wiki-atlas 가 함께 쓴다. 외부 패키지 없음.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadStore, updateStore } from './store.mjs'
 
 // 엑셀·DB 도구가 저장한 파일을 그대로 읽는다: UTF-8, UTF-16, 한글 윈도우(CP949) / 쉼표·탭·세미콜론 / 따옴표 안의 줄바꿈
 function decode(buf) {
@@ -82,7 +83,7 @@ export function relationsCsv(rels, nameOf) {
   return ['table,column,ref_table,ref_column,direction,basis,sql_count,sql_examples', ...rels.map((r) => [r.from[0], r.from[1], r.to[0], r.to[1], r.dir, r.basis, r.sqls.length, r.sqls.slice(0, 3).map(nameOf).join(' | ')].map(q).join(','))].join('\n') + '\n'
 }
 
-// ---------- 사람이 그림에서 고친 연결 (data/links.json) ----------
+// ---------- 사람이 그림에서 고친 연결 (atlas.json 의 edits) ----------
 // 그림에서 끊고(cut)·잇고(add)·추정을 맞다고 확인한(ok) 것. 뼈대는 뽑을 때마다 새로 만들므로, 고친 것은 따로 두고 그 위에 다시 적용한다.
 // { version: 1, savedAt, edits: [{ op, from, to, type, note?, edge? }] }   edge: 끊을 때의 연결 사본 (취소하면 되살리는 데 쓴다)
 export const LINK_OPS = ['cut', 'add', 'ok'], LINK_TYPES = ['opens', 'uses', 'calls', 'reads', 'writes']
@@ -100,16 +101,13 @@ export function checkEdits(edits) { // 형식이 맞는 것만 돌려준다. 틀
     return out
   })
 }
-export function loadLinks(root) { // -> { edits, savedAt, error? }
-  const f = path.join(root, 'data/links.json')
-  if (!fs.existsSync(f)) return { edits: [], savedAt: '' }
-  try { const v = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); return { edits: checkEdits(v.edits ?? []), savedAt: String(v.savedAt ?? '') } }
-  catch (e) { return { edits: [], savedAt: '', error: `data/links.json 을 읽지 못해 고친 연결을 적용하지 않았다 (${e.message}). 그림에서 다시 저장하면 새로 쓴다.` } }
+export function loadLinks(root) { // -> { edits, savedAt, error? }  atlas.json 의 edits
+  try { const d = loadStore(root); return { edits: checkEdits(d.edits.items ?? []), savedAt: String(d.edits.savedAt ?? ''), ...(d._inboxError ? { error: d._inboxError } : {}) } }
+  catch (e) { return { edits: [], savedAt: '', error: `고친 연결을 읽지 못해 적용하지 않았다 (${e.message}). 그림에서 다시 저장하면 새로 쓴다.` } }
 }
 export function saveLinks(root, edits) {
   const clean = checkEdits(edits)
-  fs.mkdirSync(path.join(root, 'data'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'data/links.json'), JSON.stringify({ version: 1, savedAt: new Date().toISOString(), edits: clean }, null, 2) + '\n')
+  updateStore(root, (d) => { d.edits = { savedAt: new Date().toISOString(), items: clean } })
   return clean.length
 }
 // edges: Map("from|to|type" -> 연결). 그 자리에서 고친다. hasNode(id): 그 항목이 있는가
