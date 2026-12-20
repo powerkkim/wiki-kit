@@ -1,4 +1,4 @@
-// wiki-judge v0.1 — 도구가 확신하지 못한 연결을 모델이 판정하게 한다 (외부 패키지 없음)
+// wiki-judge v0.2 — 도구가 확신하지 못한 연결을 모델이 판정하게 한다 (외부 패키지 없음)
 //
 // 생각: 추출 도구는 연결마다 등급을 매긴다. 확실한 것은 건드리지 않는다. 남는 것은 두 가지다.
 //   - 추정 연결: 이었지만 다른 답이 있을 수 있다 (data/skeleton-open.json 의 kind: guess)
@@ -12,7 +12,7 @@
 //   no  → 연결은 그대로 두고 "에이전트가 틀리다고 봤다"는 표시를 붙여 사람이 먼저 보게 한다 (자동으로 끊지 않는다)
 //   pick → 고른 API로 잇는다 ("에이전트가 이음")
 //   unknown / null → 사람이 본다
-// 아직 묻지 않는 것: 서비스 쪽 추정(구현 클래스가 여럿, 이름이 같은 메서드). 이것은 사람이 본다.
+// 아직 묻지 않는 것: 서비스 쪽 추정(구현 클래스가 여럿, 이름이 같은 메서드), 컴포저블에서 꺼낸 것으로 좁히지 못한 연결. 이것은 사람이 본다.
 //
 // 실행: 위키 폴더에서
 //   node tools/wiki-judge.mjs start                  질문을 만든다 (필요한 파일의 사본을 가져온다)
@@ -41,6 +41,7 @@ const fileOf = (s) => String(s ?? '').replace(/:\d+$/, '')
 const readCopy = (ref) => { const p = path.join(srcRoot, ref.replace(':', '/')); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/\r\n?/g, '\n') : null }
 const numbered = (text, from, to) => text.split('\n').slice(from - 1, to).map((l, i) => `${String(from + i).padStart(4)}| ${l}`).join('\n')
 const SPAN = 40 // 호출 줄의 앞뒤로 보여주는 줄 수
+const askable = (o) => o.kind === 'guess' && o.type === 'calls' && !o.wide && isScreen(o.from) && o.to.startsWith('api:') // 컴포저블을 좁히지 못한 것(wide)은 화면의 그 줄만 봐서는 가릴 수 없어 묻지 않는다
 const isScreen = (id) => /^(screen|component):/.test(id ?? '')
 const apiText = (id) => { const n = byId.get(id); return `${id.slice(4)}${n ? ` (컨트롤러 ${n.name})` : ''}` }
 const segs = (u) => String(u).split(/[/?]/).filter((x) => x && !/^[{:$]/.test(x) && !x.includes('{')).map((x) => x.toLowerCase())
@@ -55,12 +56,12 @@ function candidates(item) { // 잇지 못한 호출의 후보 API: 추출 도구
 function makeTasks() {
   const tasks = []
   for (const o of open) {
-    if (o.kind === 'guess' && o.type === 'calls' && isScreen(o.from) && o.to.startsWith('api:') && o.at) tasks.push({ id: `link|${o.from}|${o.to}`, kind: 'link', from: o.from, to: o.to, type: o.type, ref: fileOf(o.at), line: lineOf(o.at), why: o.why, status: 'pending', tries: 0 })
+    if (askable(o) && o.at) tasks.push({ id: `link|${o.from}|${o.to}`, kind: 'link', from: o.from, to: o.to, type: o.type, ref: fileOf(o.at), line: lineOf(o.at), why: o.why, status: 'pending', tries: 0 })
     else if (o.kind === 'miss' && o.what === 'api' && isScreen(o.from) && o.at) { const cands = candidates(o); if (cands.length) tasks.push({ id: `pick|${o.from}|${o.at}`, kind: 'pick', from: o.from, ref: fileOf(o.at), line: lineOf(o.at), verb: o.verb, url: o.url, cands, status: 'pending', tries: 0 }) }
   }
   return tasks
 }
-const skipped = () => ({ guess: open.filter((o) => o.kind === 'guess' && !(o.type === 'calls' && isScreen(o.from) && o.to.startsWith('api:'))).length, miss: open.filter((o) => o.kind === 'miss' && !(o.what === 'api' && isScreen(o.from))).length })
+const skipped = () => ({ guess: open.filter((o) => o.kind === 'guess' && !askable(o)).length, miss: open.filter((o) => o.kind === 'miss' && !(o.what === 'api' && isScreen(o.from))).length })
 
 const RULES = `너는 소스 코드를 보고 연결이 맞는지 판정하는 도구다. 지켜야 할 것:
 - 아래에 보여준 소스에 실제로 있는 것만 근거로 삼는다. 짐작하지 않는다. 보여준 소스만으로 알 수 없으면 모른다고 답한다.
@@ -145,7 +146,7 @@ function submit(state, raw) {
 }
 const showNext = (state) => { const t = state.tasks.find((x) => x.status === 'pending'); return t ? promptOf(t) + (t.feedback ? `\n\n앞의 답은 받아들이지 못했다: ${t.feedback}\n확실하지 않으면 ${t.kind === 'link' ? '"unknown"' : 'null'} 으로 답한다.` : '') : null }
 const count = (state) => { const c = { ok: 0, no: 0, add: 0, unknown: 0, none: 0, pending: 0 }; for (const t of state.tasks) c[t.status === 'pending' ? 'pending' : t.result?.op ?? 'unknown']++; return c }
-const summary = (state) => { const c = count(state), s = skipped(); return `질문 ${state.tasks.length}개 — 맞다 ${c.ok}, 틀리다 ${c.no}, 이음 ${c.add}, 가리지 못함 ${c.unknown + c.none}, 남음 ${c.pending}. 묻지 않은 것(사람이 본다): 서비스 쪽 추정 ${s.guess}건, 그 밖의 잇지 못한 곳 ${s.miss}건` }
+const summary = (state) => { const c = count(state), s = skipped(); return `질문 ${state.tasks.length}개 — 맞다 ${c.ok}, 틀리다 ${c.no}, 이음 ${c.add}, 가리지 못함 ${c.unknown + c.none}, 남음 ${c.pending}. 묻지 않은 것(사람이 본다): 서비스 쪽·컴포저블 추정 ${s.guess}건, 그 밖의 잇지 못한 곳 ${s.miss}건` }
 function reextract() { try { execFileSync(process.execPath, ['tools/wiki-extract.mjs'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); if (fs.existsSync(path.join(root, 'atlas.html'))) execFileSync(process.execPath, ['tools/wiki-atlas.mjs'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); return '판정을 뼈대와 그림에 반영했다.' } catch (e) { return '판정을 반영하지 못했다. node tools/wiki-extract.mjs 를 직접 돌린다: ' + String(e.stderr ?? e.message).slice(0, 200) } }
 async function ask(url, modelName, key, prompt) {
   const base = url.replace(/\/+$/, '')

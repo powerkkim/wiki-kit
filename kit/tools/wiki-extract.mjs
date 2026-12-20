@@ -1,4 +1,4 @@
-// wiki-extract v0.21 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.22 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json(뼈대, 미결 목록), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -78,7 +78,7 @@ function addNode(id, type, name, source, file, extra = {}) {
 function addEdge(from, to, type, source, extra = {}) {
   const k = `${from}|${to}|${type}`
   if (!edges.has(k)) edges.set(k, { from, to, type, source, auto: true, ...extra })
-  else { const e = edges.get(k); if (!extra.indirect) delete e.indirect; if (!extra.loose && e.loose) { delete e.loose; if (extra.fn) e.fn = extra.fn } if (!extra.why) { delete e.why; delete e.pre } else if (e.why && !extra.pre) delete e.pre } // 직접 연결이 하나라도 있으면 직접으로, 정밀하게 읽은 것이 하나라도 있으면 추정이 아닌 것으로 본다
+  else { const e = edges.get(k); if (!extra.indirect) delete e.indirect; if (!extra.loose && e.loose) { delete e.loose; if (extra.fn) e.fn = extra.fn } if (!extra.why) { delete e.why; delete e.pre; delete e.wide } else if (e.why && !extra.pre) delete e.pre } // 직접 연결이 하나라도 있으면 직접으로, 정밀하게 읽은 것이 하나라도 있으면 추정이 아닌 것으로 본다
 }
 const normUrl = (u) => u.replace(/\$\{[^}]*\}/g, '{}').replace(/\{[^}]*\}/g, '{}').replace(/:\w+/g, '{}').replace(/\?.*$/, '').replace(/\/+$/, '') || '/'
 const showUrl = (u) => u.replace(/\$\{([^}]*)\}/g, '{$1}').replace(/\?.*$/, '')
@@ -677,8 +677,26 @@ function apisForLoose(u) { // 주소 문자열 하나에 맞는 API 들. 방식�
   return ids
 }
 let looseSure = false
-function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -> { calls, indirect }. only: 꺼내 쓰는 안쪽 함수 이름들
-  const key = `${f}#${name}`
+// 컴포저블(useX)에서 무엇을 꺼내 쓰는지 모은다.  const { a, b: c } = useX()  또는  const h = useX(); h.a()
+// spans 가 있으면 그 구간들에서 실제로 쓴 것만 모은다 (컴포저블 안에서 다른 컴포저블을 쓰는 경우).
+// -> { names: 꺼내 쓴 안쪽 이름들, handles: 통째로 받은 변수 이름들, passed: 통째로 받은 것을 다른 함수에 넘겼다 }
+function pickedFrom(text, local, spans = null) {
+  const names = new Set(), handles = [], G = '(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?'
+  const segs = spans ? spans.map((r) => text.slice(r.pos, r.end)) : [text], inSeg = (re) => segs.some((s) => re.test(s))
+  for (const m of text.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?:await\\s+)?${local}\\s*${G}\\(`, 'g'))) for (const p of m[1].split(',')) {
+    const k = p.trim().split(/[:=\s]/)[0]; if (!k || k.startsWith('...')) continue
+    const as = p.includes(':') ? p.split(':')[1].trim().split(/[=\s]/)[0] : k
+    if (!spans || inSeg(new RegExp(`(?<![\\w$.])${as.replace(/\$/g, '\\$')}(?![\\w$])`))) names.add(k)
+  }
+  let passed = false
+  for (const m of text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?${local}\\s*${G}\\(`, 'g'))) {
+    handles.push(m[1])
+    for (const s of segs) { for (const k of s.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*\\.\\s*(\\w+)`, 'g'))) names.add(k[1]); if (spans && new RegExp(`[(,]\\s*${m[1]}\\s*[,)]`).test(s)) passed = true }
+  }
+  return { names, handles, passed }
+}
+function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -> { calls, indirect, loose }. only: 꺼내 쓰는 안쪽 함수 이름들. 호출의 wide: 꺼낸 것으로 좁히지 못해 모두 이은 것
+  const key = `${f}#${name}#${only?.size ? [...only].sort().join(',') : ''}` // 같은 컴포저블도 꺼낸 것이 다르면 따로 푼다
   if (depth > 5 || seen.has(key)) return { calls: [], indirect: false, loose: [] }
   seen.add(key)
   const mod = analyze(f)
@@ -693,15 +711,53 @@ function resolveExport(f, name, depth = 0, seen = new Set(), only = null) { // -
   if (member) { const mm = e.members.get(member); if (!mm) return { calls: [], indirect: false, loose: [] }; from = mm.from; to = mm.to }
   let calls = findCalls(mod.text, from, to, mod.consts, f)
   let loose = only?.size ? [] : looseUrlsIn(mod, from, to, f) // 컴포저블에서 일부만 꺼내 쓰는 경우는 어느 주소인지 가릴 수 없어 뺀다
-  let indirect = e.indirect, precise = false
+  let indirect = e.indirect, precise = false, spans = [], forward = { names: [], spread: [] }
   { // 호출이 들어 있는 안쪽 함수의 이름을 붙여 둔다 (화면의 어느 함수 호출이 어느 API인지 알 수 있게)
     const decls = [...mod.text.slice(from, to).matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]+?)?=>|\b(?:async\s+)?function\s+(\w+)\s*\(|^[ \t]+(?:async\s+)?(\w+)\s*\([^)]*\)\s*(?::[^{\n]+)?\{/gm)].filter((m) => !['if', 'for', 'while', 'switch', 'catch', 'function'].includes(m[3])).map((m) => ({ name: m[1] ?? m[2] ?? m[3], pos: from + m.index })).filter((x) => x.pos > from)
+    { // 객체의 메서드 선언 중 인자가 여러 줄이거나 타입에 괄호·중괄호가 든 것: 괄호의 짝을 세어 찾는다
+      const seg = mod.text.slice(from, to)
+      for (const m of seg.matchAll(/^[ \t]+(?:async\s+)?(\w+)\s*\(/gm)) {
+        if (['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'await'].includes(m[1]) || decls.some((d) => d.pos === from + m.index)) continue
+        let i = m.index + m[0].length, d = 1; while (i < seg.length && d) { const ch = seg[i++]; if (ch === '(') d++; else if (ch === ')') d-- }
+        if (!d && /^\s*(?::[^;=\n]*?)?\{/.test(seg.slice(i, i + 200)) && from + m.index > from) decls.push({ name: m[1], pos: from + m.index })
+      }
+      decls.sort((a, b) => a.pos - b.pos)
+    }
     const all = decls.map((x, i) => ({ ...x, end: i + 1 < decls.length ? decls[i + 1].pos : to }))
     calls = calls.map((c) => { const r = all.find((r) => c.pos >= r.pos && c.pos < r.end); return r ? { ...c, fn: r.name } : c })
-    const ranges = only?.size ? all.filter((x) => only.has(x.name)) : [] // 컴포저블이 돌려주는 함수 중 화면이 꺼내 쓰는 것의 호출만 남긴다
-    if (ranges.length) { calls = calls.filter((c) => ranges.some((r) => c.pos >= r.pos && c.pos < r.end)); precise = true }
+    // 컴포저블이 돌려주는 것 중 화면이 꺼내 쓰는 함수의 호출만 남긴다
+    if (only?.size) {
+      const seg = mod.text.slice(from, to), ret = seg.lastIndexOf('return'), obj = ret >= 0 ? seg.slice(ret).match(/^return\s*\{([^{}]*)\}/)?.[1] ?? '' : ''
+      const alias = new Map(), spread = [] // return { remove: del, ...api } — 다른 이름으로 돌려주는 것과 펼쳐서 돌려주는 것
+      for (const p of obj.split(',')) { const m = p.trim().match(/^(\w+)\s*:\s*(\w+)$/); if (m) alias.set(m[1], m[2]); const sp = p.trim().match(/^\.\.\.(\w+)$/); if (sp) spread.push(sp[1]) }
+      const picked = new Set(all.filter((x) => only.has(x.name) || [...only].some((k) => alias.get(k) === x.name)))
+      const lost = [...only].filter((k) => !all.some((x) => x.name === k || x.name === alias.get(k))) // 이 컴포저블 안에서 함수로 찾지 못한 이름
+      for (const todo = [...picked]; todo.length;) { const r = todo.pop(), s = mod.text.slice(r.pos, r.end); for (const d of all) if (!picked.has(d) && new RegExp(`(?:(?<![\\w$.])|\\bthis\\s*\\.\\s*)${d.name.replace(/\$/g, '\\$')}\\s*\\(`).test(s)) { picked.add(d); todo.push(d) } } // 꺼낸 함수가 부르는 같은 컴포저블 안의 함수까지
+      spans = [...picked]; forward = { names: lost, spread }
+      if (spans.length) { calls = calls.filter((c) => spans.some((r) => c.pos >= r.pos && c.pos < r.end)); precise = true }
+    }
   }
-  for (const u of usesIn(mod, from, to)) { const r = resolveExport(u.target, u.name, depth + 1, seen); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via] }))); loose.push(...r.loose); indirect ||= r.indirect }
+  // w: 이 단계에서 좁히지 못하고 따라간 것. 그렇게 얻은 호출에만 표시를 붙인다 (좁혀서 얻은 호출은 확실한 채로 둔다)
+  const sub = (u, next, w = false) => { const r = resolveExport(u.target, u.name, depth + 1, seen, next); calls.push(...r.calls.map((c) => ({ ...c, via: [f, ...c.via], ...(w ? { wide: true } : {}) }))); loose.push(...r.loose); indirect ||= r.indirect; return r }
+  if (!only?.size) for (const u of usesIn(mod, from, to)) sub(u, null)
+  else {
+    // 꺼낸 함수의 구간에서 쓰는 것만 다음 단계로 따라간다. 안쪽 컴포저블은 그 구간에서 실제로 부른 이름만 넘긴다
+    let narrowed = spans.length > 0
+    for (const u of usesIn(mod, from, to)) {
+      if (!(u.local && /^use[A-Z]/.test(u.local))) continue
+      const p = pickedFrom(mod.text.slice(from, to), u.local, spans.map((r) => ({ pos: r.pos - from, end: r.end - from })))
+      const next = new Set(spans.length ? p.names : [])
+      if (p.handles.some((h) => forward.spread.includes(h))) for (const k of forward.names) next.add(k) // 펼쳐서 돌려준 것은 꺼낸 이름 그대로 안쪽에서 찾는다
+      if (p.passed) { sub(u, null, true); continue } // 통째로 받은 것을 다른 함수에 넘겼다: 무엇을 부르는지 알 수 없다
+      if (!next.size) continue
+      const r = sub(u, next); if (r.calls.some((c) => !c.wide)) narrowed = true
+    }
+    for (const r of spans) for (const u of usesIn(mod, r.pos, r.end)) if (!(u.local && /^use[A-Z]/.test(u.local))) sub(u, null)
+    if (!narrowed) { // 꺼낸 것이 함수가 아니거나(상태만 꺼냄) 찾지 못했다: 끊지 않고 이 컴포저블이 부르는 것을 모두 잇되 추정으로 매긴다
+      precise = false; calls = calls.map((c) => ({ ...c, wide: true }))
+      for (const u of usesIn(mod, from, to)) sub(u, null, true)
+    }
+  }
   { // 같은 파일의 다른 내보낸 함수를 거쳐 부르는 경우
     const seg = mod.text.slice(from, to)
     for (const [n, ex] of mod.exports) {
@@ -754,6 +810,7 @@ const screenId = (file) => 'screen:' + relOf(file).replace(/^src\//, '').replace
 const screenSeen = new Set()
 const skippedCommon = new Set()
 const routeTargets = new Set()
+const WIDE = '컴포저블에서 꺼내 쓴 것으로 좁히지 못해 그 컴포저블이 부르는 API를 모두 이었다'
 function scanScreen(file, source) {
   const id = addNode(screenId(file), 'screen', path.basename(file), source, file, { self: `${aliasOf(file)}:${relOf(file)}` }) // self: 이 화면·컴포넌트 자신의 파일
   if (screenSeen.has(file)) return id
@@ -764,18 +821,14 @@ function scanScreen(file, source) {
   for (const u of looseUrlsIn(mod, 0, text.length, file)) looseLater.push({ u, source: src(file, u.line), extra: {} })
   for (const u of usesIn(mod, 0, text.length)) {
     let only = null
-    if (u.local && /^use[A-Z]/.test(u.local)) { // const { a, b } = useX()  또는  const api = useX(); api.a()
-      only = new Set()
-      for (const m of text.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`, 'g'))) for (const p of m[1].split(',')) { const k = p.trim().split(/[:=\s]/)[0]; if (k && !k.startsWith('...')) only.add(k) }
-      for (const m of text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?${u.local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`, 'g'))) for (const k of text.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*\\.\\s*(\\w+)`, 'g'))) only.add(k[1])
-    }
+    if (u.local && /^use[A-Z]/.test(u.local)) only = pickedFrom(text, u.local).names
     const r = resolveExport(u.target, u.name, 0, new Set(), only)
     const called = u.name.split('.').pop(), fnOf = (c) => (only?.size || called === 'default' ? c.fn : called) // 화면이 부르는 함수의 이름. 컴포저블은 그 안에서 꺼내 쓴 함수 이름
     const local = u.name.split('.').pop()
     const at = text.search(new RegExp(`(?<![\\w$])${local === 'default' ? '\\w+' : local}\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\(`))
     const im = mod.imports.find((i) => i.target === u.target)
     const useSrc = src(file, at >= 0 && lineAt(text, at) !== im?.line ? lineAt(text, at) : im?.line ?? 1)
-    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...matchHow, ...(r.indirect ? { indirect: true } : {}), ...(fnOf(c) ? { fn: fnOf(c) } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
+    for (const c of r.calls) { const api = apiNodeFor(c, file); if (api) addEdge(id, api, 'calls', useSrc, { ...matchHow, ...(c.wide ? { why: [matchHow?.why, WIDE].filter(Boolean).join('; '), wide: true } : {}), ...(r.indirect ? { indirect: true } : {}), ...(fnOf(c) ? { fn: fnOf(c) } : {}), files: [...new Set(c.via)].map((v) => `${aliasOf(v)}:${relOf(v)}`) }) }
     for (const lu of r.loose) looseLater.push({ u: lu, source: useSrc, extra: { ...(r.indirect ? { indirect: true } : {}), ...(called !== 'default' ? { fn: called } : {}), files: [`${aliasOf(lu.file)}:${relOf(lu.file)}`] } })
   }
   for (const { u, source: s0, extra } of looseLater) for (const api of apisForLoose(u)) if (!edges.has(`${id}|${api}|calls`)) addEdge(id, api, 'calls', s0, { ...extra, loose: true, ...(looseSure ? {} : { why: '호출 형태를 읽지 못해 주소 문자열만 보고 이었고, 맞는 API가 여럿이거나 주소가 조금 다르다' }), at: src(u.file, u.line) })
@@ -1035,11 +1088,11 @@ const mineOnly = (arr) => [...new Set(arr.filter((x) => !x.file || inScope(x.fil
 // 등급: 이유(why)가 없는 연결은 도구가 확실하다고 본 것, 있는 것은 추정. 사람이 확인하거나 이은 것은 확실.
 const gradeOf = (e) => (e.why && !e.manual && e.judged !== 'ok' ? 'guess' : 'sure') // 에이전트가 맞다고 본 추정 연결도 사람이 볼 목록에서 뺀다
 const myEdges = E.filter((e) => !byId.get(e.from)?.outside), guessEdges = myEdges.filter((e) => gradeOf(e) === 'guess')
-const whyKind = (w) => (/이름이 같고 하는 일이 다름/.test(w) ? '이름이 같고 하는 일이 다른 메서드가 여러 개' : /의 구현 클래스가/.test(w) ? '구현 클래스가 여러 개' : /^이름이 \S+ 인 클래스가/.test(w) ? '이름이 같은 클래스가 여러 개' : w.replace(/ \(.*\)$/, ''))
+const whyKind = (w) => (w.includes(WIDE) ? '컴포저블에서 꺼내 쓴 것으로 좁히지 못함' : /이름이 같고 하는 일이 다름/.test(w) ? '이름이 같고 하는 일이 다른 메서드가 여러 개' : /의 구현 클래스가/.test(w) ? '구현 클래스가 여러 개' : /^이름이 \S+ 인 클래스가/.test(w) ? '이름이 같은 클래스가 여러 개' : w.replace(/ \(.*\)$/, ''))
 const fileNode = new Map(N.filter((n) => n.self).map((n) => [n.self, n.id])) // 화면 파일 -> 항목
 const atOf = (t) => t.match(/\(([A-Za-z][\w-]*:[^()\s]+:\d+)\)/)?.[1]
 const openItems = [ // 도구가 끝까지 잇지 못한 곳. 그림의 "데이터 점검"과 에이전트가 이 목록을 쓴다
-  ...guessEdges.map((e) => ({ kind: 'guess', from: e.from, to: e.to, type: e.type, why: e.why, at: e.at ?? e.source, ...(e.judged ? { judged: e.judged } : {}) })),
+  ...guessEdges.map((e) => ({ kind: 'guess', from: e.from, to: e.to, type: e.type, why: e.why, at: e.at ?? e.source, ...(e.wide ? { wide: true } : {}), ...(e.judged ? { judged: e.judged } : {}) })),
   ...[['url', notes.unresolvedUrl, '주소를 풀지 못한 호출'], ['api', notes.unmatched, '맞는 API를 찾지 못한 호출'], ['sql', notes.unresolvedJava, '맞는 SQL을 찾지 못한 매퍼 호출'], ['dynamic', notes.dynamicSql, '조립하는 SQL'], ['route', notes.skipped.filter(() => !hasScope), '화면 파일을 찾지 못한 라우트']]
     .flatMap(([k, arr, name]) => { const seen = new Set(); return arr.filter((x) => (!x.file || inScope(x.file)) && !seen.has(x.text) && seen.add(x.text) && !(x.call && judgedMiss.has(`${fileNode.get(`${aliasOf(x.file)}:${relOf(x.file)}`)}|${atOf(x.text)}`))).map((x) => ({ kind: 'miss', what: k, name, text: x.text, ...(atOf(x.text) ? { at: atOf(x.text) } : {}),
       ...(x.call ? { from: fileNode.get(`${aliasOf(x.file)}:${relOf(x.file)}`), verb: x.call.verb, url: x.call.url, ...(x.call.cands ? { cands: x.call.cands } : {}) } : {}) })) }),

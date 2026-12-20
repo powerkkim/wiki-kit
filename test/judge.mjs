@@ -46,7 +46,7 @@ const srcBefore = fs.readdirSync(path.join(fe, 'src/modules/biz/g/views')).join(
 console.log('[1] 질문 만들기')
 let r = await run(wiki, ['tools/wiki-judge.mjs', 'start'])
 ok(r.code === 0 && /질문 4개/.test(r.out), '질문은 4개여야 한다 (화면→API 추정 3, 후보가 있는 잇지 못한 호출 1): ' + r.out.slice(0, 200))
-ok(/서비스 쪽 추정 \d+건/.test(r.out), '묻지 않는 것의 수를 알려야 한다')
+ok(/서비스 쪽·컴포저블 추정 \d+건/.test(r.out), '묻지 않는 것의 수를 알려야 한다')
 ok(fs.existsSync(path.join(wiki, 'context/src/FE/src/modules/biz/g/views/GPage.vue')), '필요한 파일의 사본을 가져오지 않았다')
 r = await run(wiki, ['tools/wiki-judge.mjs', 'next'])
 ok(/API: GET \/api\/biz\/g\/two \(컨트롤러 GradeController\.twoGet\)/.test(r.out) && /  19\| export const oddTwo/.test(r.out) && r.out.includes('주소 문자열만 보고'), '질문에 API, 줄 번호가 붙은 소스, 추정 이유가 있어야 한다')

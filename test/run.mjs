@@ -32,7 +32,7 @@ const CASES = [
       'DeliveryListPage.vue>api:POST /api/shop/delivery/getDeliveryList', 'ShopOrderListPage.vue>component:modules/shop/order/components/OrderStatusRenderer.vue', 'service:ShopOrderService.saveOrder>service:ShopOrderTxService.saveOrderTx'],
     not: ['ShopOrderListPage.vue>api:POST /api/shop/order/saveOrder', 'ShopOrderEditPage.vue>api:POST /api/shop/order/deleteOrder'] },
   { name: 'variants (여러 작성 방식)', fe: 'test/variants/fe', be: 'test/variants/be', scope: [['FE', 'src/modules/biz'], ['BE', 'src/main/java/com/x/biz'], ['BE', 'src/main/resources/mapper/biz']],
-    menus: 7, menuNames: ['에이 목록', 'bList', 'cList', 'dList', 'e/EOrphanPage', '재고 화면', 'g/GPage'], context: '에이 목록',
+    menus: 8, menuNames: ['에이 목록', 'bList', 'cList', 'dList', 'e/EOrphanPage', '재고 화면', 'g/GPage', 'h/HHome'], context: '에이 목록',
     noRoute: ['menu:@modules/biz/e/views/EOrphanPage>screen:modules/biz/e/views/EOrphanPage.vue', 'menu:@modules/biz/e/views/stock>screen:modules/biz/e/views/stock/index.vue'],
     has: ['menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'menu:/biz/b>screen:modules/biz/b/views/BPopup.vue', 'menu:/biz/c>screen:modules/biz/c/views/CDetailPage.vue', 'menu:/biz/d>screen:modules/biz/d/views/DListPage.vue',
       'AListPage.vue>api:POST /api/biz/a/getList', 'AListPage.vue>component:modules/biz/a/components/AGrid.vue', 'AGrid.vue>component:modules/biz/a/components/ARenderer.vue',
@@ -52,6 +52,14 @@ const CASES = [
     sure: ['api:GET /api/biz/g/one>service:OneGate.run', 'api:GET /api/biz/g/over>service:OverSvc.calc', 'service:OverSvc.same>sql:BizMapper.selectList', 'service:OverSvc.calc>sql:BizMapper.selectList', 'GPage.vue>api:GET /api/biz/g/pay', 'GPage.vue>api:GET /api/biz/g/one', 'GPage.vue>api:GET /api/biz/g/over', 'GPage.vue>api:GET /api/biz/g/same', 'EOrphanPage.vue>api:POST /api/biz/a/save',
       'AListPage.vue>api:POST /api/biz/a/getList', 'menu:/biz/a>screen:modules/biz/a/views/AEditPage.vue', 'service:BizService.list>sql:BizMapper.selectList'],
     open: ['RelMapper.dynTable', '2개라 고르지 못했다'], openNot: ['RelMapper.dynWhere'],
+    // 과연결: 화면이 컴포저블에서 꺼내 쓴 함수의 API만 잇는다 (회사 보고 2026-12-14). H 는 바깥 컴포저블이 안쪽 컴포저블을 통째로 받아 쓰는 구조
+    over: ['HListPage.vue>api:POST /api/biz/h/remove', 'HEditPage.vue>api:POST /api/biz/h/save', 'HAliasPage.vue>api:POST /api/biz/h/remove', 'HSpreadPage.vue>api:POST /api/biz/h/list',
+      'H2DeepPage.vue>api:POST /api/biz/h/remove', 'H2ObjPage.vue>api:POST /api/biz/h/list', 'H2PickPage.vue>api:POST /api/biz/h/audit', 'H2WritePage.vue>api:POST /api/biz/h/save', 'H2StorePage.vue>api:POST /api/biz/h/save', 'H2StorePage.vue>api:POST /api/biz/h/audit'], // 저장소의 동작이 this 로 다른 동작을 부른다(오픈소스에서 찾은 형태). 세 단계, 객체 API, 풀어서 받기, 함수 선언
+    overNot: ['H2StorePage.vue>api:POST /api/biz/h/list', 'H2DeepPage.vue>api:POST /api/biz/h/save', 'H2DeepPage.vue>api:POST /api/biz/h/list', 'H2DeepPage.vue>api:POST /api/biz/h/audit', 'H2ObjPage.vue>api:POST /api/biz/h/save', 'H2ObjPage.vue>api:POST /api/biz/h/audit', 'H2PickPage.vue>api:POST /api/biz/h/save', 'H2PickPage.vue>api:POST /api/biz/h/list', 'H2WritePage.vue>api:POST /api/biz/h/audit', 'H2WritePage.vue>api:POST /api/biz/h/remove',
+      'HListPage.vue>api:POST /api/biz/h/save', 'HListPage.vue>api:POST /api/biz/h/list', 'HListPage.vue>api:POST /api/biz/h/audit', 'HEditPage.vue>api:POST /api/biz/h/remove', 'HEditPage.vue>api:POST /api/biz/h/list', 'HEditPage.vue>api:POST /api/biz/h/audit',
+      'HAliasPage.vue>api:POST /api/biz/h/save', 'HSpreadPage.vue>api:POST /api/biz/h/save', 'HSpreadPage.vue>api:POST /api/biz/h/remove', 'HSpreadPage.vue>api:POST /api/biz/h/audit'],
+    // 좁히지 못하는 형태는 연결을 끊지 않고 모두 이은 뒤 추정으로 매긴다
+    wide: ['HStatePage.vue>api:POST /api/biz/h/list', 'HSyncPage.vue>api:POST /api/biz/h/list', 'HSyncPage.vue>api:POST /api/biz/h/audit'],
     ops: ['RelMapper.insKey=insert', 'RelMapper.mergeUsing=merge', 'RelMapper.ansi=select'],
     fns: ['CListPage.vue>api:GET /api/biz/b/list=wrapB', 'CListPage.vue>api:POST /api/biz/b/dup/save=delWrap', 'CListPage.vue>api:POST /api/biz/a/getList=saveOrUpdate', 'CListPage.vue>api:POST /api/biz/c/avatar=exp'],
     tables: ['TB_CD_A', 'TB_CD_B', 'TB_MG_S', 'TB_MG_T', 'TB_NA_B', 'TB_NA_S'], tablesNot: ['RECENT', 'C'], writes: ['RelMapper.updJoin>TB_UP_C.NM'],
@@ -94,6 +102,9 @@ for (const crlf of [false, true]) {
     for (const h of c.has) ok(edge(h), `연결이 있어야 한다: ${h}`)
     const edgeOf = (h) => { const [f, to] = h.split('>'); return E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to) }
     for (const x of c.guess ?? []) { const [h, w] = x.split('='); ok(edgeOf(h)?.why?.includes(w), `추정 등급과 이유가 붙어야 한다: ${x} (지금: ${edgeOf(h) ? edgeOf(h).why ?? '확실' : '연결 없음'})`) }
+    for (const h of c.over ?? []) ok(edgeOf(h) && !edgeOf(h).why, `꺼내 쓴 함수의 API는 확실한 연결로 있어야 한다: ${h} (지금: ${edgeOf(h) ? edgeOf(h).why : '연결 없음'})`)
+    for (const h of c.overNot ?? []) ok(!edgeOf(h), `꺼내 쓰지 않은 함수의 API가 이어졌다 (과연결): ${h}`)
+    for (const h of c.wide ?? []) ok(edgeOf(h)?.why?.includes('좁히지 못'), `좁히지 못한 연결은 있어야 하고 추정이어야 한다: ${h} (지금: ${edgeOf(h) ? edgeOf(h).why ?? '확실' : '연결 없음'})`)
     for (const x of c.srcOf ?? []) { const [id, f] = x.split('='); ok(N.find((n) => n.id === id)?.source.includes(f), `구현이 여럿인 서비스의 출처는 인터페이스여야 한다: ${x} (지금: ${N.find((n) => n.id === id)?.source})`) }
     for (const h of c.sure ?? []) ok(edgeOf(h) && !edgeOf(h).why, `확실한 연결에는 추정 이유가 없어야 한다: ${h} (지금: ${edgeOf(h) ? edgeOf(h).why : '연결 없음'})`)
     if (c.guess) {
@@ -108,7 +119,7 @@ for (const crlf of [false, true]) {
     if (c.loose) ok(new RegExp(`주소 문자열로 이은 연결 \\| ${c.loose.length}`).test(rep), '보고서에 주소 문자열로 이은 연결 수가 없다')
     for (const x of c.fns ?? []) { const [h, fn] = x.split('='), [f, to] = h.split('>'); const e = E.find((e) => (e.from === f || e.from.endsWith('/' + f)) && e.to === to); ok(e?.fn === fn, `화면이 부르는 함수 이름이 붙어야 한다: ${x} (지금: ${e?.fn})`) }
     for (const h of c.noRoute ?? []) { const [m] = h.split('>'); ok(edge(h) && N.find((n) => n.id === m)?.noRoute === true && N.find((n) => n.id === m)?.route === undefined, `라우트에 없는 화면이 화면 단위 항목으로 들어가야 한다: ${h}`) }
-    if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 3개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 70% \(7\/10\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
+    if (c.noRoute) { ok(/## 경고 \(0건\)/.test(rep), '라우트에 없는 화면이 있다고 경고(진행을 막는 것)로 올리면 안 된다'); ok(/## 알림 \(1건\)/.test(rep) && /라우트에 없는 담당 화면 4개/.test(rep), '보고서의 알림에 라우트 없는 화면 수가 없다'); ok(/담당 화면 중 메뉴\(라우트\)에서 닿는 화면 \| 64% \(7\/11\)/.test(rep), '라우트로 닿는 화면 비율은 라우트 없는 항목을 빼고 세어야 한다: ' + (rep.match(/담당 화면 중 메뉴.*$/m) || [''])[0]) }
     for (const h of c.not) ok(!edge(h), `연결이 없어야 한다: ${h}`)
     if (c.rate) ok(new RegExp(`담당 화면 중 API 호출을 찾은 화면 \\| ${c.rate}%`).test(rep), `화면→API ${c.rate}% 가 아니다`)
     for (const r of c.report ?? []) ok(rep.includes(r), `보고서에 있어야 한다: ${r}`)
