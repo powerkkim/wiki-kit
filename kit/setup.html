@@ -72,7 +72,7 @@
 </head>
 <body>
 <header>
-  <h1>wiki-kit 설정<small>v0.13 · 2026-12-13</small></h1>
+  <h1>wiki-kit 설정<small>v0.14 · 2026-12-17</small></h1>
   <span class="pill" id="mode"></span>
   <span class="grow"></span>
   <button class="btn small" id="bTheme">밝게/어둡게</button>
@@ -127,6 +127,11 @@ d:\work_wiki\          <i>← 새로 만드는 폴더 (이름과 위치는 자�
       <div class="heads"><span>별칭</span><span style="width:auto">소스 위치 안에서의 경로</span></div>
       <div id="scopeRows"></div>
       <div class="bar"><button class="btn small" data-act="add-scope">+ 담당 폴더 추가</button><span class="st">보통 프론트 화면 폴더 1곳, 백엔드 패키지 1곳, SQL(mapper) 폴더 1곳이다.</span></div>
+      <div class="note" style="margin-top:14px">
+        <b>공통 폴더 (선택)</b> — 담당 폴더 안에서, 어느 메뉴에서나 부르는 공통(코드 목록, 권한 확인 등)이 있는 폴더다. 적으면 공통의 안쪽은 공통 페이지 한 장에 정리하고, 메뉴에는 "공통 ○○를 부른다"까지만 남긴다. 비워 두면 공통을 나누지 않는다.
+        <div id="commonRows"></div>
+        <div class="bar"><button class="btn small" data-act="add-common">+ 공통 폴더 추가</button><span id="commonCands" class="st"></span></div>
+      </div>
     </div>
   </section>
 
@@ -177,7 +182,7 @@ const LIVE = location.protocol === 'http:' && !!TOKEN
 const S = {
   st: null, kitDir: 'd:\\work_wiki\\wiki-kit', wikiDir: 'd:\\work_wiki\\wiki',
   sources: [{ alias: 'FE', kind: '프론트엔드', path: '' }, { alias: 'BE', kind: '백엔드', path: '' }],
-  partial: true, scope: [], words: '', chk: null, found: [], result: null, busy: false, log: '',
+  partial: true, scope: [], common: [], words: '', chk: null, found: [], result: null, busy: false, log: '',
 }
 
 // ---------- 공통 ----------
@@ -207,7 +212,7 @@ const joinPath = (dir, name) => dir.trim().replace(/[\\/]+$/, '') + (/\\|^[a-zA-
 const cdTo = (dir) => { const d = dir.trim().match(/^[a-zA-Z]:/); return (d ? d[0] + '\n' : '') + 'cd ' + quote(dir.trim()) } // 드라이브가 다르면 먼저 드라이브를 바꾼다
 const relPath = (p) => String(p).trim().replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, '')
 const aliasesOf = () => [...new Set(S.sources.map((s) => s.alias).filter(Boolean))]
-const payload = () => ({ sources: S.sources, scope: S.partial ? S.scope : [], partial: S.partial, words: S.words })
+const payload = () => ({ sources: S.sources, scope: S.partial ? S.scope : [], common: S.partial ? S.common : [], partial: S.partial, words: S.words })
 const wordList = () => [...new Set(S.words.split(/[\n,]/).map((w) => w.trim()).filter((w) => w.length >= 2 && !/^없음/.test(w)))]
 
 // ---------- 설정 파일 내용 (안내 모드에서 내려받는 것) ----------
@@ -217,7 +222,7 @@ function configText() {
     ? `전체 소스 중 내가 정리할 부분이다. 경로는 위 "소스 위치"의 경로를 기준으로 한 상대 경로다.\n\n| 별칭 | 포함 경로 |\n|---|---|\n${S.scope.map((s) => `| ${s.alias} | ${relPath(s.path)} |`).join('\n')}`
     : '비워 두었다. "소스 위치" 전체가 담당 범위다.\n\n| 별칭 | 포함 경로 |\n|---|---|'
   const w = wordList()
-  return `# 프로젝트 고유 설정\n\n이 파일은 이 컴퓨터 밖으로 내보내지 않는다.\n\n## 소스 위치\n\n프로젝트의 최상위 폴더다. 여기에 경로로만 적는다. VS Code로 열거나 작업 영역에 추가하지 않는다.\n\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n${src}\n\n## 담당 범위\n\n${sc}\n\n## 금지어 (키트에 섞이면 안 되는 단어)\n\n${(w.length ? w : ['없음']).map((x) => `- ${x}`).join('\n')}\n`
+  return `# 프로젝트 고유 설정\n\n이 파일은 이 컴퓨터 밖으로 내보내지 않는다.\n\n## 소스 위치\n\n프로젝트의 최상위 폴더다. 여기에 경로로만 적는다. VS Code로 열거나 작업 영역에 추가하지 않는다.\n\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n${src}\n\n## 담당 범위\n\n${sc}\n\n${S.partial && S.common.length ? `## 공통 범위\n\n| 별칭 | 공통 경로 |\n|---|---|\n${S.common.map((s) => `| ${s.alias} | ${relPath(s.path)} |`).join('\n')}\n\n` : ''}## 금지어 (키트에 섞이면 안 되는 단어)\n\n${(w.length ? w : ['없음']).map((x) => `- ${x}`).join('\n')}\n`
 }
 
 // ---------- 1. 위키 폴더 ----------
@@ -274,9 +279,16 @@ function drawScope() {
       ${LIVE ? `<button class="btn" data-act="browse-scope" data-i="${i}">찾아보기</button>` : ''}
       <button class="btn small" data-act="del-scope" data-i="${i}" title="이 줄을 지운다">지우기</button>
     </div><div class="st" id="cs-${i}"></div>`).join('') || '<div class="st">아직 없다. 위에서 이름으로 찾거나 아래 버튼으로 추가한다.</div>'
+  $('commonRows').innerHTML = S.common.map((s, i) => `<div class="row" data-i="${i}">
+      <select class="w-alias" data-f="alias" aria-label="별칭">${[...new Set([...al, s.alias])].map((a) => `<option${a === s.alias ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      <input type="text" class="w-path" data-f="path" value="${esc(s.path)}" placeholder="예: src/modules/moduleA/common" aria-label="공통 경로" spellcheck="false">
+      <button class="btn small" data-act="del-common" data-i="${i}" title="이 줄을 지운다">지우기</button>
+    </div><div class="st" id="cc-${i}"></div>`).join('')
   paint()
 }
 $('scopeRows').addEventListener('input', (e) => { const row = e.target.closest('.row'); if (!row || !e.target.dataset.f) return; S.scope[+row.dataset.i][e.target.dataset.f] = e.target.value.trim(); changed() })
+$('commonRows').addEventListener('input', (e) => { const row = e.target.closest('.row'); if (!row || !e.target.dataset.f) return; S.common[+row.dataset.i][e.target.dataset.f] = e.target.value.trim(); changed() })
+$('commonRows').addEventListener('change', (e) => { const row = e.target.closest('.row'); if (row && e.target.dataset.f === 'alias') { S.common[+row.dataset.i].alias = e.target.value; changed() } })
 $('scopeRows').addEventListener('change', (e) => { const row = e.target.closest('.row'); if (row && e.target.dataset.f === 'alias') { S.scope[+row.dataset.i].alias = e.target.value; changed() } })
 for (const r of document.querySelectorAll('input[name="partial"]')) r.onchange = () => { S.partial = document.querySelector('input[name="partial"]:checked').value === '1'; drawScope(); changed() }
 $('words').oninput = (e) => { S.words = e.target.value; changed() }
@@ -299,8 +311,10 @@ function paint() {
   const hint = LIVE ? '경로를 넣거나 [찾아보기]로 고른다' : ''
   S.sources.forEach((s, i) => { const el = $('ss-' + i), r = c?.sources?.[i]; if (!el) return; if (!s.path && !S.tried) { el.className = 'st'; el.textContent = hint; return } el.className = 'st ' + (r ? (r.ok ? (r.warn ? 'warn' : 'ok') : 'bad') : ''); el.textContent = r ? (r.ok && !r.warn ? '✓ ' : '') + r.msg : '' })
   S.scope.forEach((s, i) => { const el = $('cs-' + i), r = S.partial ? c?.scope?.[i] : null; if (!el) return; if (!s.path && !S.tried) { el.className = 'st'; el.textContent = hint; return } el.className = 'st ' + (r ? (r.ok ? 'ok' : 'bad') : ''); el.textContent = r ? (r.ok ? '✓ ' : '') + r.msg : '' })
+  S.common.forEach((s, i) => { const el = $('cc-' + i), r = S.partial ? c?.common?.[i] : null; if (!el) return; el.className = 'st ' + (r ? (r.ok ? 'ok' : 'err') : ''); el.textContent = r ? r.msg : '' })
+  { const el = $('commonCands'); if (el) el.innerHTML = c?.commonCands?.length ? '후보: ' + c.commonCands.map((x, i) => `<button class="btn small" data-act="pick-common" data-i="${i}">${esc(x.alias)}: ${esc(x.path)}</button>`).join(' ') : '' }
   const w = $('scopeWarn'); if (w) w.innerHTML = S.partial && c?.warnings?.length ? c.warnings.map((x) => `⚠ ${esc(x)}`).join('<br>') : ''
-  const e = $('chkErr'); if (e) e.innerHTML = S.tried && c && !c.ok ? `<span class="err">${esc([...(c.errors || []), ...(c.sources.some((x) => !x.ok) || c.scope.some((x) => !x.ok) ? ['위에 빨갛게 표시된 줄을 고친다'] : [])].join(' · '))}</span>` : ''
+  const e = $('chkErr'); if (e) e.innerHTML = S.tried && c && !c.ok ? `<span class="err">${esc([...(c.errors || []), ...(c.sources.some((x) => !x.ok) || c.scope.some((x) => !x.ok) || (c.common || []).some((x) => !x.ok) ? ['위에 빨갛게 표시된 줄을 고친다'] : [])].join(' · '))}</span>` : ''
 }
 
 // ---------- 5. 저장하고 실행 ----------
@@ -413,6 +427,9 @@ document.addEventListener('click', async (e) => {
     if (act === 'del-src') { S.sources.splice(i, 1); drawSources(); drawScope(); changed() }
     if (act === 'add-scope') { S.scope.push({ alias: aliasesOf()[0] || 'FE', path: '' }); drawScope(); changed() }
     if (act === 'del-scope') { S.scope.splice(i, 1); drawScope(); changed() }
+    if (act === 'add-common') { S.common.push({ alias: aliasesOf()[0] || 'FE', path: '' }); drawScope(); changed() }
+    if (act === 'del-common') { S.common.splice(i, 1); drawScope(); changed() }
+    if (act === 'pick-common') { const x = S.chk?.commonCands?.[i]; if (x) { S.common.push({ alias: x.alias, path: x.path }); drawScope(); changed() } }
     if (act === 'download') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([configText()], { type: 'text/markdown' })); a.download = 'config.local.md'; document.body.appendChild(a); a.click(); a.remove() }
     if (!LIVE) return
     if (act === 'browse-src') openBrowser({ title: `소스 위치 고르기 — ${S.sources[i].alias} (${S.sources[i].kind || '프로젝트'})의 최상위 폴더`, pick: '이 폴더 선택', start: S.chk?.sources?.[i]?.ok ? S.sources[i].path : (S.st.wikiDir ? S.st.wikiDir.replace(/[\\/][^\\/]+[\\/]?$/, '') : null), onPick: (c) => { S.sources[i].path = c.path; drawSources(); changed() } })
@@ -446,7 +463,7 @@ function loadState(keepInputs) { // 저장된 설정을 화면으로 가져온�
   S.result = S.st.result
   if (!c.exists || keepInputs === false) return
   if (c.sources.length) S.sources = c.sources
-  S.scope = c.scope; S.partial = c.scope.length > 0 || !c.sources.length; S.words = c.words.join('\n')
+  S.common = c.common || []; S.scope = c.scope; S.partial = c.scope.length > 0 || !c.sources.length; S.words = c.words.join('\n')
   $('words').value = S.words
   document.querySelector(`input[name="partial"][value="${S.partial ? 1 : 0}"]`).checked = true
 }

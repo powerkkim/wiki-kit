@@ -1,4 +1,4 @@
-// wiki-agent v0.15 — 메뉴 하나를 끝까지 정리하는 에이전트 (외부 패키지 없음)
+// wiki-agent v0.16 — 메뉴 하나를 끝까지 정리하는 에이전트 (외부 패키지 없음)
 //
 // 생각: 모델에게 "페이지를 써라"고 맡기지 않는다. 일을 이 프로그램이 쥐고, 모델에게는 작은 질문만 한다.
 //   1) 뼈대(추출 결과)로 알 수 있는 것은 모델 없이 채운다. (흐름, 화면, API, SQL, 테이블)
@@ -89,7 +89,7 @@ function makeTasks(menu) {
     add('auth', n.self, { node: n.id, side: '화면' })
   }
   const be = new Map() // 파일 -> 종류
-  for (const i of ids) { const n = byId.get(i); if (n.outside) continue; if (n.type === 'api') be.set(fileOf(n.source), 'api'); else if (n.type === 'service' && !be.has(fileOf(n.source))) be.set(fileOf(n.source), 'service') }
+  for (const i of ids) { const n = byId.get(i); if (n.outside || n.common) continue; if (n.type === 'api') be.set(fileOf(n.source), 'api'); else if (n.type === 'service' && !be.has(fileOf(n.source))) be.set(fileOf(n.source), 'service') }
   for (const [ref, kind] of be) { if (kind === 'api') add('auth', ref, { side: 'API' }); else add('rules', ref) }
   tasks.push({ id: 'summary', kind: 'summary', status: 'pending', tries: 0 })
   return tasks
@@ -220,7 +220,8 @@ const facts = (state, kind) => state.tasks.filter((t) => t.kind === kind).flatMa
 // ---------- 조립: 뼈대 + 받아들인 답 -> 페이지 ----------
 const cite = (s) => (s ? `\`${s}\`` : '')
 const short = (id) => id.replace(/^\w+:/, '')
-const outTag = (n) => (n?.outside ? ' (담당 밖)' : '')
+const outTag = (n) => (n?.outside ? ' (담당 밖)' : n?.common ? ' (공통)' : '')
+const COMMON_LINK = '[공통](../common.md)' // 공통 API의 안쪽(서비스·SQL·테이블)은 메뉴 페이지에 풀지 않고 공통 페이지로 잇는다
 function model(menu) { // 이 메뉴에 대해 뼈대가 아는 것
   const { ids, edges: ch } = chainOf(menu.id)
   const N = (t) => ids.map((i) => byId.get(i)).filter((n) => n.type === t)
@@ -264,7 +265,13 @@ function buildPage(menu, state) {
   if (menu.noTitle) todo.push('메뉴 이름: 소스에서 찾지 못했다. 라우트 이름으로 적었다. data/raw/menus.csv 에 넣으면 붙는다')
   if (!state) todo.push('버튼과 동작, 권한 검사, 업무 규칙, 목적: 모델에게 묻지 않았다 (wiki-agent start 로 시작한다)')
   else if (pending) todo.push(`모델에게 물을 질문이 ${pending}개 남아 있다 (wiki-agent next 또는 run)`)
-  const flow = m.apis.map((x) => row(actOf(x.a.id).join(', ') || '확인 필요', [...new Set(x.callers.map((e) => byId.get(e.from).name))].join(', '), short(x.a.id) + outTag(x.a), x.sv.map(short).join(' → ') || '없음', x.sq.map(short).join(', ') || '없음', tbCell(x.tb)))
+  const viaW = (x) => [...x.tb].filter(([, v]) => v.w).map(([t]) => `${short(t)} (W, 공통 경유)`) // 공통 API가 변경하는 테이블은 메뉴에도 남긴다 (영향 범위)
+  const flow = m.apis.map((x) => x.a.common
+    ? row(actOf(x.a.id).join(', ') || '확인 필요', [...new Set(x.callers.map((e) => byId.get(e.from).name))].join(', '), short(x.a.id) + outTag(x.a), COMMON_LINK, COMMON_LINK, viaW(x).join(', ') || COMMON_LINK)
+    : row(actOf(x.a.id).join(', ') || '확인 필요', [...new Set(x.callers.map((e) => byId.get(e.from).name))].join(', '), short(x.a.id) + outTag(x.a), x.sv.map(short).join(' → ') || '없음', x.sq.map(short).join(', ') || '없음', tbCell(x.tb)))
+  // 공통 API를 거쳐서만 닿는 SQL은 이 메뉴의 표에 적지 않는다
+  const ownSql = new Set(m.apis.filter((x) => !x.a.common).flatMap((x) => x.sq)), viaCommon = new Set(m.apis.filter((x) => x.a.common).flatMap((x) => x.sq).filter((q) => !ownSql.has(q)))
+  const mySql = m.sqlN.filter((q) => !viaCommon.has(q.id))
   for (const e of m.ch.filter((e) => e.why && !e.manual)) todo.push(`추정 연결: ${short(e.from)} → ${short(e.to)} — ${e.why} ${cite(e.at ?? e.source)}`) // 도구가 확실하다고 본 연결은 적지 않는다
   if (m.apis.some((x) => !actOf(x.a.id).length)) todo.push('흐름 요약의 "동작"이 확인 필요인 API: 어느 버튼에서 부르는지 확인하지 못했다')
   const screenRows = [
@@ -273,10 +280,11 @@ function buildPage(menu, state) {
     ...m.comps.map((c) => row('팝업·하위 컴포넌트', (c.self ? c.self.split(':')[1] : c.name) + outTag(c), cite(c.source))),
   ]
   const actRows = acts.map((a) => row(a.label, a.handler ?? '확인 필요', a.api ?? '없음', cite(`${a.ref}:${a.line}`)))
-  const apiRows = m.apis.map((x) => { const [verb, ...u] = short(x.a.id).split(' '); return row(verb, u.join(' ') + outTag(x.a), x.a.name, x.sv.map(short).join(' → ') || '없음', cite(x.a.source)) })
-  const sqlRows = m.sqlN.map((s) => row(short(s.id) + outTag(s), OPK[s.op] ?? '확인 필요', m.tablesOf(s.id).map((e) => short(e.to)).join(', ') || '확인 필요', s.dynamic ? '있음' : '없음', cite(s.source)))
-  const tbUse = new Map(); for (const s of m.sqlN) for (const e of m.tablesOf(s.id)) { const o = tbUse.get(e.to) ?? tbUse.set(e.to, { r: false, w: false }).get(e.to); if (e.type === 'writes') o.w = true; else o.r = true }
-  const tbRows = [...tbUse].map(([t, v]) => { const p = `tables/${short(t).toLowerCase().replace(/_/g, '-')}.md`; return row(short(t) + outTag(byId.get(t)), v.r ? 'O' : '', v.w ? 'O' : '', fs.existsSync(path.join(root, p)) ? `[${short(t)}](../${p})` : v.w ? '없음' : '없음 (조회만)') })
+  const apiRows = m.apis.map((x) => { const [verb, ...u] = short(x.a.id).split(' '); return row(verb, u.join(' ') + outTag(x.a), x.a.name, x.a.common ? COMMON_LINK : x.sv.map(short).join(' → ') || '없음', cite(x.a.source)) })
+  const sqlRows = mySql.map((s) => row(short(s.id) + outTag(s), OPK[s.op] ?? '확인 필요', m.tablesOf(s.id).map((e) => short(e.to)).join(', ') || '확인 필요', s.dynamic ? '있음' : '없음', cite(s.source)))
+  const tbUse = new Map(); for (const s of mySql) for (const e of m.tablesOf(s.id)) { const o = tbUse.get(e.to) ?? tbUse.set(e.to, { r: false, w: false }).get(e.to); if (e.type === 'writes') o.w = true; else o.r = true }
+  for (const q of viaCommon) for (const e of m.tablesOf(q)) if (e.type === 'writes') { const o = tbUse.get(e.to) ?? tbUse.set(e.to, { r: false, w: false }).get(e.to); if (!o.w) o.via = true } // 공통을 거쳐 변경하는 테이블
+  const tbRows = [...tbUse].map(([t, v]) => { const p = `tables/${short(t).toLowerCase().replace(/_/g, '-')}.md`; return row(short(t) + outTag(byId.get(t)), v.r ? 'O' : '', v.w ? 'O' : v.via ? 'O (공통 경유)' : '', fs.existsSync(path.join(root, p)) ? `[${short(t)}](../${p})` : v.w ? '없음' : '없음 (조회만)') })
   // 권한: 화면과 API를 나란히
   const authRows = checks.map((c) => row(c.target || c.code || '확인 필요', c.side === '화면' ? `${c.code || c.quote}` : '', c.side === 'API' ? `${c.code || c.quote}` : '', cite(`${c.ref}:${c.line}`)))
   const scr = checks.filter((c) => c.side === '화면').length, api = checks.filter((c) => c.side === 'API').length
@@ -284,7 +292,7 @@ function buildPage(menu, state) {
   if (asked('auth') && scr && !api) todo.push('권한: API 쪽 검사를 컨트롤러에서 찾지 못했다 (공통 필터·인터셉터일 수 있다)')
   // 관련 메뉴: 같은 테이블을 쓰는 다른 담당 메뉴
   const related = new Map()
-  for (const [t] of tbUse) { const st = [t], seen = new Set([t]); while (st.length) { const c = st.pop(); for (const e of inE.get(c) ?? []) { if (seen.has(e.from)) continue; seen.add(e.from); const n = byId.get(e.from); if (n.type === 'menu') { if (n.id !== menu.id) (related.get(n.id) ?? related.set(n.id, new Set()).get(n.id)).add(short(t)) } else st.push(e.from) } } }
+  for (const [t] of tbUse) { const st = [t], seen = new Set([t]); while (st.length) { const c = st.pop(); for (const e of inE.get(c) ?? []) { if (seen.has(e.from)) continue; seen.add(e.from); const n = byId.get(e.from); if (n.type === 'menu') { if (n.id !== menu.id) (related.get(n.id) ?? related.set(n.id, new Set()).get(n.id)).add(short(t)) } else if (!n.common) st.push(e.from) } } } // 공통을 거쳐 같은 테이블에 닿는 것만으로는 관련 메뉴로 보지 않는다
   const relRows = [...related].slice(0, 30).map(([id, ts]) => { const n = byId.get(id), p = `menus/${slugOf(n)}.md`; return `- ${!n.outside && fs.existsSync(path.join(root, p)) ? `[${n.name}](${slugOf(n)}.md)` : n.name}${outTag(n)} — 같은 테이블: ${[...ts].join(', ')}` })
   return `# ${menu.name}
 
@@ -367,6 +375,78 @@ ${relRows.join('\n') || '같은 테이블을 쓰는 다른 담당 메뉴를 찾�
 ${todo.map((t) => `- ${t}`).join('\n') || '없음'}
 `
 }
+// ---------- 공통 페이지 ----------
+// 공통 API마다 안쪽(서비스·SQL·테이블)과 그것을 부르는 메뉴를 한 장에 적는다. 뼈대만으로 만든다 (모델에게 묻지 않는다)
+function buildCommon() {
+  const row = (...c) => `| ${c.map((x) => String(x ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')).join(' | ')} |`
+  const out = (id, type) => (outE.get(id) ?? []).filter((e) => !type || e.type === type)
+  const sqlsOf = (id) => { const r = [], seen = new Set(); const walk = (x) => { for (const e of out(x, 'calls')) { if (e.to.startsWith('sql:')) { if (!r.includes(e.to)) r.push(e.to) } else if (!seen.has(e.to)) { seen.add(e.to); walk(e.to) } } }; walk(id); return r }
+  const svOf = (id, seen = new Set()) => out(id, 'calls').filter((e) => e.to.startsWith('service:') && !seen.has(e.to)).flatMap((e) => { seen.add(e.to); return [e.to, ...svOf(e.to, seen)] })
+  const tbOf = (q) => out(q).filter((e) => e.type === 'reads' || e.type === 'writes')
+  const apis = nodes.filter((n) => n.type === 'api' && n.common && !n.outside).sort((a, b) => a.id.localeCompare(b.id))
+  const sqlIds = [...new Set([...apis.flatMap((a) => sqlsOf(a.id)), ...nodes.filter((n) => n.type === 'sql' && n.common && !n.outside).map((n) => n.id)])]
+  const apiRows = apis.map((a) => { const tb = new Map(); for (const q of sqlsOf(a.id)) for (const e of tbOf(q)) { const o = tb.get(e.to) ?? tb.set(e.to, { w: false }).get(e.to); if (e.type === 'writes') o.w = true }
+    return row(short(a.id), a.name, svOf(a.id).map(short).join(' → ') || '없음', sqlsOf(a.id).map(short).join(', ') || '없음', [...tb].map(([t, v]) => `${short(t)} (${v.w ? 'W' : 'R'})`).join(', ') || '없음', cite(a.source)) })
+  const sqlRows = sqlIds.map((id) => byId.get(id)).map((q) => row(short(q.id) + (q.common ? '' : ' (공통 밖)'), OPK[q.op] ?? '확인 필요', tbOf(q.id).map((e) => short(e.to)).join(', ') || '확인 필요', q.dynamic ? '있음' : '없음', cite(q.source)))
+  const tbUse = new Map(); for (const id of sqlIds) for (const e of tbOf(id)) { const o = tbUse.get(e.to) ?? tbUse.set(e.to, { r: false, w: false }).get(e.to); if (e.type === 'writes') o.w = true; else o.r = true }
+  const tbRows = [...tbUse].map(([t, v]) => row(short(t) + (byId.get(t)?.outside ? ' (담당 밖)' : ''), v.r ? 'O' : '', v.w ? 'O' : '', byId.get(t)?.common ? 'O' : ''))
+  const useRows = apis.flatMap((a) => myMenus.map((m) => { const { ids, edges: ch } = chainOf(m.id); if (!ids.includes(a.id)) return null; const p = `menus/${slugOf(m)}.md`
+    return row(short(a.id), fs.existsSync(path.join(root, p)) ? `[${m.name}](${p})` : m.name, [...new Set(ch.filter((e) => e.to === a.id && e.type === 'calls').map((e) => byId.get(e.from)?.name))].join(', ')) }).filter(Boolean))
+  const writes = [...tbUse].filter(([, v]) => v.w).map(([t]) => short(t)), unused = apis.filter((a) => !useRows.some((r) => r.includes(`| ${short(a.id)} |`)))
+  const todo = ['개요: 공통이 무엇을 하는지는 사람이 적는다', ...(unused.length ? [`담당 메뉴에서 부르는 곳을 찾지 못한 공통 API ${unused.length}개: ${unused.slice(0, 8).map((a) => short(a.id)).join(', ')}`] : [])]
+  const scopeText = (fs.readFileSync(path.join(root, 'config.local.md'), 'utf8').split(/^##\s*공통 범위.*$/m)[1]?.split(/^## /m)[0].split('\n').map((l) => l.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|\s*([^|]+?)\s*\|\s*$/)).filter(Boolean).map((m) => `${m[1]}:${m[2]}`).join(', ')) || '확인 필요'
+  return `# 공통
+
+- 상태: 초안
+- 작성일: ${today}
+- 공통 범위: ${scopeText}
+- 만든 방법: wiki-agent (뼈대로 채움)
+
+## 1. 개요
+
+확인 필요
+
+공통 API ${apis.length}개, 공통 SQL ${sqlIds.length}개. 메뉴 페이지에는 "공통 ○○를 부른다"까지만 적고, 안쪽은 이 페이지에 한 번만 적는다.
+
+## 2. 공통 API
+
+| API | 컨트롤러 메서드 | 서비스 | SQL | 테이블 (R/W) | 출처 |
+|---|---|---|---|---|---|
+${apiRows.join('\n') || row('없음', '', '', '', '', '')}
+
+## 3. 공통 SQL과 테이블
+
+| SQL ID | 종류 | 테이블 | 동적 조건 | 출처 |
+|---|---|---|---|---|
+${sqlRows.join('\n') || row('없음', '', '', '', '')}
+
+| 테이블 | 조회 | 변경 | 공통만 쓰는 테이블 |
+|---|---|---|---|
+${tbRows.join('\n') || row('없음', '', '', '')}
+
+## 4. 쓰는 메뉴
+
+| 공통 API | 메뉴 | 화면·컴포넌트 |
+|---|---|---|
+${useRows.join('\n') || row('없음', '', '')}
+
+## 5. 주의사항
+
+${writes.length ? `공통 API가 변경하는 테이블이 있다: ${writes.join(', ')}. 이 테이블의 변경은 공통을 부르는 메뉴 어디에서나 일어날 수 있다. 메뉴 페이지에는 "공통 경유"로 적혀 있다.` : '공통 API는 모두 조회만 한다. 변경하는 테이블이 없다.'}
+
+## 6. 확인 필요
+
+${todo.map((t) => `- ${t}`).join('\n')}
+`
+}
+function writeCommon() { // 공통 범위가 없으면 아무것도 하지 않는다. 사람이 고친 공통 페이지는 덮어쓰지 않는다
+  if (!nodes.some((n) => n.common)) return null
+  const pf = path.join(root, 'common.md'), sf = path.join(agentDir, 'common.json'), text = buildCommon(), norm = (t) => t.replace(/\r\n?/g, '\n'), sum = (t) => createHash('sha1').update(norm(t)).digest('hex')
+  const cur = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : null, st = readJson(sf, {})
+  if (cur != null && norm(cur) !== norm(text) && sum(cur) !== st.pageSum && !args.includes('--force')) { console.log('common.md: 손으로 고친 페이지라 덮어쓰지 않았다. 새로 조립하려면 node tools/wiki-agent.mjs build --force'); return 'common.md' }
+  fs.writeFileSync(pf, text); fs.mkdirSync(agentDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ pageSum: sum(text) }) + '\n')
+  return 'common.md'
+}
 function writeAll(menu, state) {
   const slug = slugOf(menu), rel = `menus/${slug}.md`
   fs.mkdirSync(path.join(root, 'menus'), { recursive: true })
@@ -390,7 +470,7 @@ function writeAll(menu, state) {
     let ix = fs.readFileSync(ixf, 'utf8').replace(/\r\n?/g, '\n')
     const pages = fs.readdirSync(path.join(root, 'menus')).filter((f) => f.endsWith('.md')).sort().map((f) => { const t = fs.readFileSync(path.join(root, 'menus', f), 'utf8'); return { f, title: t.match(/^# (.+)$/m)?.[1] ?? f, st: t.match(/^- 상태:\s*(.+)$/m)?.[1]?.trim() ?? '초안' } })
     const area = (f) => { const n = myMenus.find((x) => slugOf(x) === f.slice(0, -3)), s = n && nodes.find((x) => x.type === 'screen' && (outE.get(n.id) ?? []).some((e) => e.to === x.id)); return s?.self?.match(/modules\/[^/]+\/([^/]+)\//)?.[1] ?? '' }
-    const table = `## 메뉴\n\n| 메뉴 | 업무 영역 | 페이지 | 상태 |\n|---|---|---|---|\n${pages.map((p) => `| ${p.title} | ${area(p.f)} | [menus/${p.f}](menus/${p.f}) | ${p.st} |`).join('\n')}\n\n`
+    const table = `## 메뉴\n\n| 메뉴 | 업무 영역 | 페이지 | 상태 |\n|---|---|---|---|\n${pages.map((p) => `| ${p.title} | ${area(p.f)} | [menus/${p.f}](menus/${p.f}) | ${p.st} |`).join('\n')}\n\n${fs.existsSync(path.join(root, 'common.md')) ? '공통(여러 메뉴가 부르는 공통 API와 그 안쪽): [common.md](common.md)\n\n' : ''}`
     ix = ix.replace(/## 메뉴\n[\s\S]*?(?=^## )/m, table)
     const cnt = (s) => pages.filter((p) => p.st === s).length
     ix = ix.replace(/^\| 메뉴 \|.*$/m, `| 메뉴 | ${pages.length} | ${cnt('초안')} | ${cnt('확인됨')} | ${cnt('갱신 필요')} |`).replace(/^- 마지막 갱신:.*$/m, `- 마지막 갱신: ${today}`)
@@ -445,7 +525,9 @@ if (cmd === 'start') {
   if (!rest) fail('사용법: node tools/wiki-agent.mjs start <메뉴 이름 | 메뉴 ID | 화면 주소 | 전체>')
   const list = rest === '전체' || rest === 'all' ? myMenus : [findMenu(rest)]
   if (!list.length) fail('담당 메뉴가 없다. data/skeleton-report.md 의 "경고"를 본다.')
+  writeCommon() // 메뉴 페이지가 공통 페이지로 링크하므로 먼저 만든다
   list.forEach((m, i) => { const s = start(m, i); const rel = writeAll(m, s); console.log(`${m.name}: 질문 ${s.tasks.filter((t) => t.status === 'pending').length}개 대기 — 뼈대로 채운 초안 ${rel}`) })
+  { const c = writeCommon(); if (c) console.log(`공통 페이지: ${c}`) } // 메뉴 페이지가 생긴 뒤 "쓰는 메뉴"의 링크를 채워 다시 쓴다
   console.log('\n다음: node tools/wiki-agent.mjs next   (질문을 하나씩 본다)\n  또는 node tools/wiki-agent.mjs run --url http://localhost:11434 --model <모델 이름>   (로컬 모델로 끝까지)')
 } else if (cmd === 'next' && args.includes('--json')) { // 지금 물을 수 있는 질문을 한꺼번에 (다른 프로그램이 모델에 대신 물어줄 때)
   const s = currentState()
@@ -480,7 +562,9 @@ if (cmd === 'start') {
 } else if (cmd === 'build') {
   const list = rest ? [findMenu(rest)] : myMenus.filter((m) => loadState(m))
   if (!list.length) fail('조립할 메뉴가 없다. start 를 먼저 한다.')
+  writeCommon()
   for (const m of list) console.log(`조립: ${writeAll(m, loadState(m))}`)
+  { const c = writeCommon(); if (c) console.log(`조립: ${c}`) }
   console.log(lint().split('\n').slice(0, 6).join('\n'))
 } else if (cmd === 'status') {
   for (const m of myMenus) { const s = loadState(m); console.log(`- ${m.name}: ${!s ? '시작 전' : `질문 ${s.tasks.length}개 중 ${s.tasks.filter((t) => t.status !== 'pending').length}개 끝, 채택 ${s.tasks.reduce((a, t) => a + (t.accepted?.length ?? 0), 0)}건, 버림 ${s.tasks.reduce((a, t) => a + (t.rejected ?? 0), 0)}건`}${fs.existsSync(path.join(root, 'menus', slugOf(m) + '.md')) ? ' — 페이지 있음' : ''}`) }

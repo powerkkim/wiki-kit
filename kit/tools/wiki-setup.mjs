@@ -1,4 +1,4 @@
-// wiki-setup v0.14 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
+// wiki-setup v0.15 — 설정 화면을 이 컴퓨터 안에서만 여는 작은 서버 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-setup.mjs      (키트 저장소에서는  node setup.mjs)
 // 옵션: --no-open  브라우저를 자동으로 열지 않는다 / --port <번호>
 //
@@ -41,49 +41,52 @@ const relSlash = (v) => clean(v).replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, ''
 const ALIAS = /^[A-Z][A-Z0-9]{1,9}$/
 
 // ---------- 설정 파일 읽기와 쓰기 ----------
-const CORE = { '소스 위치': '## 소스 위치', '담당 범위': '## 담당 범위', '금지어': '## 금지어 (키트에 섞이면 안 되는 단어)' }
+const CORE = { '소스 위치': '## 소스 위치', '담당 범위': '## 담당 범위', '공통 범위': '## 공통 범위', '금지어': '## 금지어 (키트에 섞이면 안 되는 단어)' } // 공통 범위는 적었을 때만 파일에 넣는다
 function readConfig(dir) {
   const f = path.join(dir, 'config.local.md')
-  if (!fs.existsSync(f)) return { exists: false, sources: [], scope: [], words: [] }
+  if (!fs.existsSync(f)) return { exists: false, sources: [], scope: [], common: [], words: [] }
   const text = readText(f)
   const section = (t) => (text.split(new RegExp(`^##\\s*${t}.*$`, 'm'))[1] ?? '').split(/^## /m)[0]
-  const sources = [], scope = []
+  const sources = [], scope = [], common = []
+  for (const l of section('공통 범위').split('\n')) { const m = l.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|\s*([^|]+?)\s*\|\s*$/); if (m && !m[2].startsWith('{')) common.push({ alias: m[1], path: m[2] }) }
   for (const l of section('소스 위치').split('\n')) { const m = l.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|\s*([^|]*?)\s*\|\s*([^|]+?)\s*\|\s*$/); if (m && !m[3].startsWith('{') && m[3] !== '경로') sources.push({ alias: m[1], kind: m[2], path: m[3] }) }
   for (const l of section('담당 범위').split('\n')) { const m = l.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|\s*([^|]+?)\s*\|\s*$/); if (m && !m[2].startsWith('{')) scope.push({ alias: m[1], path: m[2] }) }
   const words = section('금지어').split('\n').map((l) => l.match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim()).filter((w) => w && !w.startsWith('{') && !/^없음/.test(w))
-  return { exists: true, sources, scope, words }
+  return { exists: true, sources, scope, common, words }
 }
-function coreBodies(sources, scope, words) {
+function coreBodies(sources, scope, words, common = null) { // common: null 이면 공통 범위 절을 건드리지 않는다
   const src = ['프로젝트의 최상위 폴더다. 여기에 경로로만 적는다. VS Code로 열거나 작업 영역에 추가하지 않는다.', '', '| 별칭 | 구분 | 경로 |', '|---|---|---|', ...sources.map((s) => `| ${s.alias} | ${s.kind || '-'} | ${s.path} |`)].join('\n')
   const scp = scope.length
     ? ['전체 소스 중 내가 정리할 부분이다. 경로는 위 "소스 위치"의 경로를 기준으로 한 상대 경로다.', '', '| 별칭 | 포함 경로 |', '|---|---|', ...scope.map((s) => `| ${s.alias} | ${s.path} |`)].join('\n')
     : ['비워 두었다. "소스 위치" 전체가 담당 범위다.', '', '| 별칭 | 포함 경로 |', '|---|---|'].join('\n')
-  return { '소스 위치': src, '담당 범위': scp, '금지어': (words.length ? words : ['없음']).map((w) => `- ${w}`).join('\n') }
+  const com = common == null ? null : ['담당 범위 안에서, 어느 메뉴에서나 부르는 공통(코드 목록, 권한 확인 등)이 있는 폴더다. 공통의 안쪽은 공통 페이지 한 장에 정리하고 메뉴에는 "공통 ○○를 부른다"까지만 적는다. 비워 두면 공통을 나누지 않는다.', '', '| 별칭 | 공통 경로 |', '|---|---|', ...common.map((s) => `| ${s.alias} | ${s.path} |`)].join('\n')
+  return { '소스 위치': src, '담당 범위': scp, ...(com == null ? {} : { '공통 범위': com }), '금지어': (words.length ? words : ['없음']).map((w) => `- ${w}`).join('\n') }
 }
 function buildConfig(old, bodies, example) {
   let text = old
   if (!text) { // 새 파일: 예시의 나머지 항목(기술 구성 등)을 가져와 진단이 채울 자리를 만든다
     const rest = (example ?? '').split(/^(?=## )/m).filter((p) => p.startsWith('## ') && !Object.keys(CORE).some((k) => p.slice(3).trimStart().startsWith(k))).join('')
-    text = `# 프로젝트 고유 설정\n\n이 파일은 이 컴퓨터 밖으로 내보내지 않는다.\n\n${CORE['소스 위치']}\n\n${CORE['담당 범위']}\n\n${rest}\n${CORE['금지어']}\n`
+    text = `# 프로젝트 고유 설정\n\n이 파일은 이 컴퓨터 밖으로 내보내지 않는다.\n\n${CORE['소스 위치']}\n\n${CORE['담당 범위']}\n\n${rest}\n${CORE['금지어']}\n`.replace(/^## 공통 범위[\s\S]*?(?=^## )/m, '') // 예시의 공통 범위 절은 가져오지 않는다 (적었을 때만 넣는다)
   }
   const parts = text.split(/^(?=## )/m), seen = new Set()
   const out = parts.map((p) => {
     if (!p.startsWith('## ')) return p
     const k = Object.keys(CORE).find((key) => p.slice(3).trimStart().startsWith(key))
-    if (!k) return p
+    if (!k || bodies[k] == null) return p
     seen.add(k)
     return `${p.split('\n')[0]}\n\n${bodies[k]}\n\n`
   })
-  const missing = Object.keys(CORE).filter((k) => !seen.has(k))
-  const lead = missing.filter((k) => k !== '금지어').map((k) => `${CORE[k]}\n\n${bodies[k]}\n\n`)
+  const missing = Object.keys(CORE).filter((k) => !seen.has(k) && bodies[k] != null)
+  const lead = missing.filter((k) => k !== '금지어' && k !== '공통 범위').map((k) => `${CORE[k]}\n\n${bodies[k]}\n\n`)
   if (lead.length) out.splice(out[0]?.startsWith('## ') ? 0 : 1, 0, ...lead)
+  if (missing.includes('공통 범위')) { const at = out.findIndex((p) => p.startsWith('## ') && p.slice(3).trimStart().startsWith('담당 범위')); out.splice(at + 1, 0, `${CORE['공통 범위']}\n\n${bodies['공통 범위']}\n\n`) } // 담당 범위 바로 뒤에
   if (missing.includes('금지어')) out.push(`\n${CORE['금지어']}\n\n${bodies['금지어']}\n`)
   return out.join('').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
 }
 
 // ---------- 경로 확인 ----------
 function check(body) {
-  const sources = [], scope = [], byAlias = {}, errors = []
+  const sources = [], scope = [], common = [], byAlias = {}, errors = []
   for (const s of body.sources ?? []) {
     const r = { alias: clean(s.alias), kind: clean(s.kind), path: clean(s.path), ok: false, warn: false, msg: '' }
     if (!ALIAS.test(r.alias)) r.msg = '별칭은 영문 대문자로 시작하는 2~10자다 (예: FE, BE, BE2)'
@@ -117,6 +120,25 @@ function check(body) {
     }
     scope.push(r)
   }
+  // 공통 폴더 (없어도 된다): 담당 범위 안이어야 한다
+  for (const s of body.common ?? []) {
+    const r = { alias: clean(s.alias), path: relSlash(s.path), ok: false, msg: '' }
+    if (!byAlias[r.alias]) r.msg = '소스 위치에 없는(또는 경로가 잘못된) 별칭이다'
+    else if (!r.path) r.msg = '경로를 넣는다. 공통을 나누지 않으려면 이 줄을 지운다'
+    else {
+      const abs = path.resolve(byAlias[r.alias], r.path), mine = scope.filter((x) => x.ok && x.alias === r.alias)
+      if (!inside(abs, byAlias[r.alias])) r.msg = '소스 위치 밖의 경로다'
+      else if (!isDir(abs)) r.msg = '폴더가 없다'
+      else if (body.partial && !mine.some((x) => r.path === x.path || r.path.startsWith(x.path + '/'))) r.msg = '담당 범위 밖이다. 담당 밖의 공통은 적지 않는다 (지금처럼 담당 밖으로 다룬다)'
+      else if (common.some((x) => x.alias === r.alias && x.path === r.path)) r.msg = '같은 줄이 이미 있다'
+      else { r.ok = true; r.msg = '확인' }
+    }
+    common.push(r)
+  }
+  // 공통 후보: 담당 폴더 아래의 common·shared 폴더 (두 단계까지). 고르는 것은 사람이다
+  const commonCands = []
+  for (const sc of scope.filter((x) => x.ok)) { const base = path.resolve(byAlias[sc.alias], sc.path); const look = (dir, rel, depth) => { let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const e of list) { if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue; const r2 = rel ? `${rel}/${e.name}` : e.name; if (/^(common|shared|cmm|comm)$/i.test(e.name)) { const p2 = `${sc.path}/${r2}`; if (!common.some((x) => x.alias === sc.alias && x.path === p2) && commonCands.length < 12) commonCands.push({ alias: sc.alias, path: p2 }) } else if (depth < 2) look(path.join(dir, e.name), r2, depth + 1) } }; look(base, '', 1) }
   if (!sources.length) errors.push('소스 위치를 하나 이상 넣는다')
   if (body.partial && !scope.length) errors.push('담당 폴더를 하나 이상 넣는다. 전체가 담당이면 "전체가 담당"을 고른다')
   // 담당 범위에 빠진 것이 있어 보이면 알린다 (저장은 막지 않는다)
@@ -127,7 +149,7 @@ function check(body) {
     if (src.marks?.back && any('xml') && !any('java')) warnings.push(`${src.alias}: 매퍼(XML) 폴더만 있고 자바 폴더가 없다. 이대로면 담당 API와 서비스가 0개로 나온다. 컨트롤러·서비스가 있는 자바 패키지 폴더도 넣는다.`)
     if (src.marks?.back && any('java') && !any('xml')) warnings.push(`${src.alias}: 자바 폴더만 있고 매퍼(XML) 폴더가 없다. SQL을 XML로 쓰는 프로젝트라면 매퍼 폴더도 넣는다.`)
   }
-  return { ok: !errors.length && sources.every((s) => s.ok) && scope.every((s) => s.ok), sources, scope, errors, warnings }
+  return { ok: !errors.length && sources.every((s) => s.ok) && scope.every((s) => s.ok) && common.every((s) => s.ok), sources, scope, common, commonCands, errors, warnings }
 }
 function kindsIn(dir) { // 이 폴더에 어떤 소스가 있는지 (파일 이름만 본다. 많으면 중간에 그만둔다)
   const has = { vue: false, java: false, xml: false }
@@ -231,7 +253,7 @@ function result() {
 }
 const state = () => ({
   live: true, kitVersion: versionOf(kitRepo ? path.join(kitRepo, 'kit') : base), wikiDir, installed: installed(wikiDir), installedVersion: versionOf(wikiDir),
-  canInstall: !!kitRepo, kitDir: kitRepo, platform: process.platform, node: process.version, config: installed(wikiDir) ? readConfig(wikiDir) : { exists: false, sources: [], scope: [], words: [] }, result: installed(wikiDir) ? result() : null,
+  canInstall: !!kitRepo, kitDir: kitRepo, platform: process.platform, node: process.version, config: installed(wikiDir) ? readConfig(wikiDir) : { exists: false, sources: [], scope: [], common: [], words: [] }, result: installed(wikiDir) ? result() : null,
 })
 const needWiki = () => { if (!installed(wikiDir)) throw new Error('위키 폴더에 키트가 설치되어 있지 않다. 먼저 설치한다') }
 
@@ -256,7 +278,8 @@ const API = {
     if (!c.ok) return { ok: false, check: c }
     const f = path.join(wikiDir, 'config.local.md'), ex = path.join(wikiDir, 'config.local.example.md')
     const words = String(b.words ?? '').split(/[\n,]/).map(clean).filter((w) => w.length >= 2 && !/^없음/.test(w))
-    const bodies = coreBodies(c.sources, c.scope, [...new Set(words)])
+    const had = fs.existsSync(f) && /^##\s*공통 범위/m.test(readText(f))
+    const bodies = coreBodies(c.sources, c.scope, [...new Set(words)], c.common.length || had ? c.common : null) // 공통 범위는 적었거나 이미 있을 때만 쓴다
     fs.writeFileSync(f, buildConfig(fs.existsSync(f) ? readText(f) : null, bodies, fs.existsSync(ex) ? readText(ex) : null))
     return { ok: true, file: f, check: c }
   },

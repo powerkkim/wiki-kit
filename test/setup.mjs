@@ -69,5 +69,29 @@ const pages = (wiki) => (fs.existsSync(path.join(wiki, 'menus')) ? fs.readdirSyn
   } finally { s.close() }
 }
 fs.rmSync(tmp, { recursive: true, force: true })
+// ---------- 공통 폴더: 확인, 후보, 저장 ----------
+{
+  const wiki = path.join(tmp, 'wc'), fe = path.join(repo, 'test/variants/fe'), be = path.join(repo, 'test/variants/be')
+  execFileSync(process.execPath, ['install.mjs', wiki], { cwd: repo, stdio: 'ignore' })
+  const s = await open(wiki)
+  try {
+    const base = { sources: [{ alias: 'FE', kind: '프론트', path: fe }, { alias: 'BE', kind: '백엔드', path: be }], partial: true, words: '', scope: [{ alias: 'FE', path: 'src/modules/biz' }, { alias: 'BE', path: 'src/main/java/com/x/biz' }, { alias: 'BE', path: 'src/main/resources/mapper/biz' }] }
+    let r = await s.api('check', { ...base, common: [] })
+    ok(r.ok && ['FE: src/modules/biz/common', 'BE: src/main/java/com/x/biz/common', 'BE: src/main/resources/mapper/biz/common'].every((x) => r.commonCands.some((c) => `${c.alias}: ${c.path}` === x)), '담당 폴더 아래의 common 폴더를 공통 후보로 보여주지 않았다: ' + JSON.stringify(r.commonCands))
+    r = await s.api('save', { ...base, common: [] })
+    ok(r.ok && !fs.readFileSync(path.join(wiki, 'config.local.md'), 'utf8').includes('공통 범위'), '공통 폴더를 넣지 않았는데 설정에 공통 범위 절이 생겼다')
+    r = await s.api('check', { ...base, common: [{ alias: 'FE', path: 'src/router' }, { alias: 'BE', path: 'src/main/java/com/x/biz/none' }] })
+    ok(!r.ok && /담당 범위 밖/.test(r.common[0].msg) && /폴더가 없다/.test(r.common[1].msg), '담당 범위 밖이거나 없는 공통 폴더를 막지 않았다: ' + JSON.stringify(r.common))
+    r = await s.api('save', { ...base, common: [{ alias: 'FE', path: 'src/modules/biz/common' }, { alias: 'BE', path: 'src/main/java/com/x/biz/common' }, { alias: 'BE', path: 'src/main/resources/mapper/biz/common' }] })
+    const cfg = fs.readFileSync(path.join(wiki, 'config.local.md'), 'utf8')
+    ok(r.ok && /## 담당 범위[\s\S]*## 공통 범위[\s\S]*\| FE \| src\/modules\/biz\/common \|[\s\S]*## /.test(cfg), '공통 범위가 설정에 저장되지 않았다')
+    r = await s.api('state'); ok(r.config?.common?.length === 3, '저장한 공통 폴더를 다시 읽지 못했다')
+    r = await s.api('run', { tool: 'extract' })
+    ok(r.code === 0 && JSON.parse(fs.readFileSync(path.join(wiki, 'data/skeleton-nodes.json'), 'utf8')).some((n) => n.id === 'api:POST /api/biz/common/codes' && n.common), '설정 화면에서 저장한 공통 범위로 추출했는데 공통 표시가 없다: ' + String(r.out).slice(-200))
+    r = await s.api('save', { ...base, common: [] })
+    ok(r.ok && /## 공통 범위/.test(fs.readFileSync(path.join(wiki, 'config.local.md'), 'utf8')) && !/\| FE \| src\/modules\/biz\/common \|/.test(fs.readFileSync(path.join(wiki, 'config.local.md'), 'utf8')), '공통 폴더를 모두 지우고 저장했는데 설정에 남아 있다')
+  } finally { s.close() }
+}
+
 console.log(`\n통과 ${pass}건, 실패 ${fail}건`)
 process.exit(fail ? 1 : 0)

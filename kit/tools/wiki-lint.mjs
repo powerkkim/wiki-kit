@@ -1,4 +1,4 @@
-// wiki-lint v0.8 — 위키 형식 점검 (외부 패키지 없음)
+// wiki-lint v0.9 — 위키 형식 점검 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-lint.mjs
 // 읽기만 한다. 아무 파일도 고치지 않는다.
 import fs from 'node:fs'
@@ -128,6 +128,17 @@ for (const [dir, tpl] of Object.entries(kinds)) {
   }
 }
 
+// 공통 페이지 (있을 때만): 양식 항목과 링크
+if (exists('common.md')) {
+  const p = 'common.md', text = read(p), need = exists('templates/common.md') ? headings(read('templates/common.md')) : []
+  pages.push(p)
+  for (const h of need) if (!headings(text).includes(h)) err(p, `양식 항목이 빠졌다 → ${h}`)
+  const st = text.match(/^- 상태:\s*(.+)$/m)?.[1]?.trim()
+  if (!['초안', '확인됨', '갱신 필요'].includes(st)) err(p, `상태가 올바르지 않다 → ${st ?? '(없음)'}`)
+  for (const m of text.matchAll(/`([A-Z][A-Z0-9]{1,9}:[^`\s]+:\d+)`/g)) checkSource(p, m[1])
+  for (const m of text.matchAll(/\]\(([^)#\s]+\.md)(#[^)]*)?\)/g)) if (!fs.existsSync(path.resolve(root, m[1]))) err(p, `링크가 깨졌다 → ${m[1]}`)
+  if (exists('index.md') && !read('index.md').includes('(common.md)')) warn('index.md', '공통 페이지(common.md)가 목차에 없다')
+}
 for (const [p, refs] of stale) warn(p, `출처 파일이 페이지 작성 뒤에 바뀌었다 (${refs.size}개). 다시 확인한다 → ${[...refs].slice(0, 3).join(', ')}`)
 
 // 5. 목차

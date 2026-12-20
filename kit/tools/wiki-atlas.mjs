@@ -1,4 +1,4 @@
-// wiki-atlas v0.14 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
+// wiki-atlas v0.15 — 위키의 연결 데이터를 한 장의 화면(atlas.html)으로 만든다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-atlas.mjs
 // 읽는 것: data/skeleton-nodes.json, data/skeleton-edges.json (자동 추출 후보)
 //          data/nodes.json, data/edges.json (확인된 것)
@@ -41,6 +41,7 @@ const pages = {}
 const addPage = (p) => { const f = path.join(root, p); if (fs.existsSync(f) && fs.statSync(f).size < 512 * 1024) pages[p] = fs.readFileSync(f, 'utf8') }
 addPage('index.md')
 for (const dir of ['menus', 'tables', 'roles', 'docs']) if (fs.existsSync(path.join(root, dir))) for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith('.md')) addPage(`${dir}/${f}`)
+if (fs.existsSync(path.join(root, 'common.md'))) addPage('common.md') // 공통 페이지
 for (const e of edges.values()) delete e.files // 화면에서는 쓰지 않는다
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // 이 컴퓨터의 날짜 (UTC 날짜가 아니다)
 // DB에서 뽑아 넣은 목록 (없어도 된다): 컬럼, 테이블 설명, 선언된 FK. 관계는 조인 조건에서 찾은 것과 합친다.

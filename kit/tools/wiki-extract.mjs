@@ -1,4 +1,4 @@
-// wiki-extract v0.22 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
+// wiki-extract v0.23 — 소스에서 뼈대(항목과 연결)를 기계적으로 뽑는다 (외부 패키지 없음)
 // 실행: 위키 폴더에서  node tools/wiki-extract.mjs
 // 대상: Spring 컨트롤러·서비스(Java), MyBatis(XML·어노테이션), Vue 라우터·화면·API 모듈(JS/TS)
 // 소스는 읽기만 한다. 결과는 data/skeleton-*.json(뼈대, 미결 목록), data/skeleton-relations.csv, data/skeleton-report.md 에만 쓴다.
@@ -35,10 +35,18 @@ for (const line of section('담당 범위').split('\n')) {
   if (m && aliases[m[1]] && !m[2].startsWith('{')) (scope[m[1]] ??= []).push(slash(m[2]).replace(/^\.?\/+|\/+$/g, ''))
 }
 const hasScope = Object.keys(scope).length > 0
+// 공통 범위: 담당 범위 안에서, 어느 메뉴에서나 부르는 공통(코드 목록, 권한 확인 등)이 있는 경로. 비어 있으면 공통을 나누지 않는다
+const common = {} // 별칭 -> [공통 경로]
+for (const line of section('공통 범위').split('\n')) {
+  const m = line.match(/^\|\s*([A-Z][A-Z0-9]{1,9})\s*\|\s*([^|]+?)\s*\|\s*$/)
+  if (m && aliases[m[1]] && !m[2].startsWith('{')) (common[m[1]] ??= []).push(slash(m[2]).replace(/^\.?\/+|\/+$/g, ''))
+}
+const hasCommon = Object.keys(common).length > 0
 { // 경로가 실제로 있는지 먼저 확인한다
   const bad = []
   for (const [a, dir] of Object.entries(aliases)) if (!fs.existsSync(dir)) bad.push(`소스 위치 ${a}: ${dir} 가 없다`)
   for (const [a, list] of Object.entries(scope)) for (const p of list) if (p && !fs.existsSync(path.join(aliases[a], p))) bad.push(`담당 범위 ${a}: ${p} 가 ${aliases[a]} 아래에 없다`)
+  for (const [a, list] of Object.entries(common)) for (const p of list) { if (!p || !fs.existsSync(path.join(aliases[a], p))) bad.push(`공통 범위 ${a}: ${p || '(빈 경로)'} 가 ${aliases[a]} 아래에 없다`); else if (hasScope && !(scope[a] ?? []).some((q) => q === '' || p === q || p.startsWith(q + '/'))) bad.push(`공통 범위 ${a}: ${p} 가 담당 범위 밖이다. 담당 밖의 공통은 공통 범위에 적지 않는다 (지금처럼 담당 밖으로 다룬다)`) }
   if (bad.length) { console.error('config.local.md 의 경로를 확인한다.\n' + bad.map((b) => '- ' + b).join('\n')); process.exit(1) }
 }
 const aliasOf = (file) => {
@@ -58,6 +66,8 @@ const inScope = (file) => {
   return list.some((p) => p === '' || rel === p || rel.startsWith(p + '/'))
 }
 
+const inCommon = (file) => { if (!hasCommon) return false; const rel = relOf(file); return (common[aliasOf(file)] ?? []).some((p) => rel === p || rel.startsWith(p + '/')) }
+
 // ---------- 공통 ----------
 function walk(dir, exts, out = []) {
   if (!fs.existsSync(dir)) return out
@@ -72,7 +82,7 @@ const read = (f) => fs.readFileSync(f, 'utf8') // 파일 내용을 쌓아 두지
 const nodes = new Map(), edges = new Map()
 const notes = { unmatched: [], unresolvedUrl: [], unresolvedJava: [], dynamicSql: [], skipped: [], unsupported: [], routeDup: [], missingInclude: new Map() }
 function addNode(id, type, name, source, file, extra = {}) {
-  if (!nodes.has(id)) nodes.set(id, { id, type, name, source, auto: true, ...(file && !inScope(file) ? { outside: true } : {}), ...extra })
+  if (!nodes.has(id)) nodes.set(id, { id, type, name, source, auto: true, ...(file && !inScope(file) ? { outside: true } : {}), ...(file && hasCommon && inScope(file) && inCommon(file) ? { common: true } : {}), ...extra })
   return id
 }
 function addEdge(from, to, type, source, extra = {}) {
@@ -1021,6 +1031,9 @@ if (hasScope) {
 // 테이블은 담당 SQL이 쓰면 담당으로 본다
 const myTables = new Set(E0.filter((e) => (e.type === 'reads' || e.type === 'writes') && !nodes.get(e.from).outside).map((e) => e.to))
 for (const n of nodes.values()) if (n.type === 'table' && hasScope && !myTables.has(n.id)) n.outside = true
+// 공통 테이블: 담당 SQL 가운데 공통 SQL만 쓰는 테이블 (메뉴 쪽 SQL이 하나라도 쓰면 공통이 아니다)
+if (hasCommon) { const by = new Map(); for (const e of E0) if (e.type === 'reads' || e.type === 'writes') { const f = nodes.get(e.from); if (!f.outside) (by.get(e.to) ?? by.set(e.to, []).get(e.to)).push(f) }
+  for (const [t, list] of by) if (list.every((f) => f.common) && !nodes.get(t).outside) nodes.get(t).common = true }
 const N = [...nodes.values()].filter((n) => keep.has(n.id))
 const E = E0.filter((e) => keep.has(e.from) && keep.has(e.to))
 // 담당 테이블을 담당 밖 SQL도 쓰는 경우
@@ -1079,6 +1092,11 @@ const comp = own('component')
 const scWithApi = sc.filter((n) => reach(n.id).some((x) => x.type === 'api')).length
 const apToSql = ap.filter((n) => reach(n.id).some((x) => x.type === 'sql')).length
 const sqWithTable = sq.filter((n) => (out2.get(n.id) ?? []).some((e) => e.type === 'reads' || e.type === 'writes')).length
+// 공통: 공통 API마다 그것을 부르는 메뉴. 공통 범위가 없으면, 담당 메뉴의 절반 이상이 부르는 API를 후보로 알린다
+const menuApis = new Map(myMenus.map((m) => [m, new Set(reach(m).filter((x) => x.type === 'api' && !x.outside).map((x) => x.id))]))
+const usersOf = (api) => myMenus.filter((m) => menuApis.get(m).has(api))
+const commonApis = hasCommon ? ap.filter((n) => n.common) : []
+const commonCand = myMenus.length >= 4 ? ap.filter((n) => !n.common && usersOf(n.id).length * 2 >= myMenus.length) : []
 const routeMenus = myMenus.filter((m) => !byId.get(m).noRoute), noRouteMenus = myMenus.filter((m) => byId.get(m).noRoute)
 const routed = new Set(routeMenus.flatMap((m) => [m, ...reach(m).map((x) => x.id)]))
 const unroutedScreens = sc.filter((n) => !routed.has(n.id))
@@ -1216,7 +1234,23 @@ ${links.error ? `- ${links.error}` : ''}
 | 담당 SQL 중 테이블을 찾은 SQL | ${pct(sqWithTable, sq.length)} | 프로시저 호출, 동적 테이블 |
 | 담당 화면 중 메뉴(라우트)에서 닿는 화면 | ${pct(sc.length - unroutedScreens.length, sc.length)} | 메뉴가 DB에 있음, 라우트를 코드로 조립함 |
 
-## 담당 메뉴별 요약
+${hasCommon ? `## 공통
+
+공통 범위: ${Object.entries(common).map(([a, ps]) => ps.map((p) => `${a}:${p}`).join(', ')).join(', ')}. 이 경로의 항목에는 \`common\` 표시가 붙는다. 연결은 빼지 않는다. 메뉴 페이지에는 "공통 ○○를 부른다"까지만 적고 안쪽은 공통 페이지(\`common.md\`)에 적는다.
+
+공통 항목: API ${commonApis.length}, 서비스 ${own('service').filter((n) => n.common).length}, SQL ${sq.filter((n) => n.common).length}, 화면 부품 ${[...sc, ...comp].filter((n) => n.common).length}, 테이블 ${N.filter((n) => n.type === 'table' && n.common).length}
+
+| 공통 API | 부르는 담당 메뉴 수 | 변경하는 테이블 수 |
+|---|---|---|
+${commonApis.map((n) => `| ${n.id.slice(4)} | ${usersOf(n.id).length} | ${new Set(reach(n.id).filter((x) => x.type === 'sql').flatMap((q) => (out2.get(q.id) ?? []).filter((e) => e.type === 'writes').map((e) => e.to))).size} |`).join('\n') || '| 없음 | | |'}
+
+` : ''}${commonCand.length ? `## 공통 후보
+
+공통 범위 밖인데 담당 메뉴의 절반 이상이 부르는 API다. 공통이 맞으면 그 폴더를 설정의 "공통 범위"에 적는다. 도구가 스스로 공통으로 정하지는 않는다.
+
+${commonCand.map((n) => `- ${n.id.slice(4)} — 메뉴 ${usersOf(n.id).length}/${myMenus.length}개 (${n.source})`).join('\n')}
+
+` : ''}## 담당 메뉴별 요약
 
 ${noTitle ? `메뉴 이름을 소스에서 찾지 못한 메뉴가 ${noTitle}개다(라우트 이름이나 주소로 표시했다). 이름을 넣으려면 \`data/raw/menus.csv\`(머리줄 \`route,name\`. 라우트에 없는 화면은 \`name,component\`)에 화면 주소나 화면 파일과 메뉴 이름을 적고 다시 추출한다.\n\n` : ''}| 메뉴 | 메뉴 ID | 화면 주소 | 화면 | 컴포넌트 | API | SQL | 테이블 |
 |---|---|---|---|---|---|---|---|

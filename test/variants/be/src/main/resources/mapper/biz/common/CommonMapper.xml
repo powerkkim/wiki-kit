@@ -1,0 +1,8 @@
+<mapper namespace="com.x.biz.common.CommonMapper">
+  <!-- 공통 SQL만 쓰는 테이블 -->
+  <select id="selectCodes">SELECT CD, NM FROM TB_CM_CODE WHERE GRP = #{grp}</select>
+  <!-- 메뉴 쪽 SQL도 쓰는 테이블: 공통 테이블이 아니다 -->
+  <select id="selectOrdNames">SELECT ID, NM FROM TB_ORD</select>
+  <!-- 공통이 변경하는 테이블 -->
+  <insert id="insertUseLog">INSERT INTO TB_CM_USE_LOG (ID, AT) VALUES (#{id}, #{at})</insert>
+</mapper>

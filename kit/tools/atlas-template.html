@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>업무 아틀라스 v0.11</title>
+<title>업무 아틀라스 v0.12</title>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1f2328; --sub: #6b6f76; --hover: #efede6;
@@ -198,7 +198,7 @@
 </head>
 <body>
 <nav id="nav" aria-label="메뉴">
-  <h1>업무 아틀라스<small>v0.11</small></h1>
+  <h1>업무 아틀라스<small>v0.12</small></h1>
   <div class="sub" id="navSub"></div>
   <input id="gq" type="search" placeholder="전체에서 찾기" aria-label="전체에서 찾기">
   <div id="navList"></div>
@@ -335,6 +335,9 @@ const inOf = (id) => (expanded ? fullIn : foldIn).get(id) || []
 const walk = (start, next, key) => { const seen = new Set(), st = [start]; while (st.length) { const c = st.pop(); for (const e of next(c)) if (!seen.has(e[key])) { seen.add(e[key]); st.push(e[key]) } } return seen }
 const desc = (id) => walk(id, outOf, 'to'), anc = (id) => walk(id, inOf, 'from')
 const fullDesc = (id) => walk(id, (x) => fullOut.get(x) || [], 'to'), fullAnc = (id) => walk(id, (x) => fullIn.get(x) || [], 'from')
+// 공통: 공통 범위의 항목. 메뉴 쪽 화면에서는 공통 항목 자신까지만 보이고 그 안쪽은 공통 화면에서 본다
+const HAS_COMMON = D.nodes.some((n) => n.common)
+const ownDesc = (id) => walk(id, (x) => (byId.get(x)?.common ? [] : fullOut.get(x) || []), 'to') // 공통 항목에서 더 내려가지 않는다
 const compCount = (id) => [...walk(id, (x) => (fullOut.get(x) || []).filter((e) => e.type === 'uses'), 'to')].length
 // 서비스·SQL·API는 id에서 이름을 만든다. 손으로 정리한 데이터와 자동 추출 데이터의 표시가 같아진다
 const label = (n) => ['api', 'service', 'sql'].includes(n.type) ? n.id.slice(n.type.length + 1) : n.name
@@ -532,7 +535,7 @@ function tree(id) { // 컴포넌트 트리 (들여쓰기)
 }
 function detail(id) {
   const n = byId.get(id); if (!n) return
-  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '소스에서 추출'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}</div><h2>${esc(label(n))}</h2>`
+  let h = `<div class="type" style="color:${css(n.type)}">${TNAME[n.type] || n.type}<span class="badge${n.verified ? ' v' : ''}">${n.verified ? '확인됨' : '소스에서 추출'}</span>${n.outside ? '<span class="badge">담당 범위 밖</span>' : ''}${n.common ? '<span class="badge">공통</span>' : ''}</div><h2>${esc(label(n))}</h2>`
   if (n.route) h += `<div class="empty">화면 주소 ${esc(n.route)}</div>`
   h += `<h3>출처</h3><code class="src">${esc(n.source)}</code>`
   if (n.page) h += `<h3>위키 페이지</h3>` + (PAGES[n.page] ? `<button class="btn" data-page="${esc(n.page)}">페이지 읽기 — ${esc(n.page)}</button>` : `<span class="empty">${esc(n.page)} (내용이 담기지 않았다)</span>`)
@@ -683,24 +686,27 @@ function matrix() {
   const use = new Map(), tset = new Map()
   for (const m of menus) {
     const mineT = new Map()
-    for (const x of [m.id, ...fullDesc(m.id)]) for (const e of fullOut.get(x) || []) if (e.type === 'reads' || e.type === 'writes') {
+    const own = HAS_COMMON ? ownDesc(m.id) : null // 공통 범위가 있으면: 메뉴가 직접 쓰는 테이블과, 공통을 거쳐 변경하는 테이블만
+    for (const x of [m.id, ...fullDesc(m.id)]) for (const e of fullOut.get(x) || []) if ((e.type === 'reads' || e.type === 'writes') && (!own || (own.has(x) && !byId.get(x)?.common) || e.type === 'writes')) {
       const cur = mineT.get(e.to) || '', add = e.type === 'reads' ? 'R' : 'W'
       if (!cur.includes(add)) { mineT.set(e.to, (cur + add).split('').sort().join('')); if (!cur) tset.set(e.to, (tset.get(e.to) || 0) + 1) }
     }
     use.set(m.id, mineT)
   }
+  const comT = new Map() // 공통 줄: 공통 SQL이 쓰는 테이블
+  if (HAS_COMMON) for (const q of D.nodes) if (q.type === 'sql' && q.common) for (const e of fullOut.get(q.id) || []) if (e.type === 'reads' || e.type === 'writes') { const cur = comT.get(e.to) || '', add = e.type === 'reads' ? 'R' : 'W'; if (!cur.includes(add)) comT.set(e.to, (cur + add).split('').sort().join('')); if (!tset.has(e.to)) tset.set(e.to, 1) }
   const tables = [...tset.keys()].sort((a, b) => tset.get(b) - tset.get(a) || a.localeCompare(b)).slice(0, 80), rows = menus.slice(0, 200)
-  $('matrix').innerHTML = `<p class="note">R 조회 · W 변경 · RW 둘 다. 자주 쓰이는 테이블이 왼쪽에 온다. 메뉴 ${rows.length}/${menus.length}개, 테이블 ${tables.length}/${tset.size}개. 이름을 누르면 그림으로 간다.</p><table><thead><tr><th></th>${tables.map((t) => `<th>${esc(byId.get(t).name)}</th>`).join('')}</tr></thead><tbody>${rows.map((m) => `<tr><th data-id="${esc(m.id)}">${esc(label(m))}</th>${tables.map((t) => { const v = use.get(m.id).get(t) || ''; return `<td class="${v.includes('W') ? 'w' : v ? 'r' : ''}">${v}</td>` }).join('')}</tr>`).join('')}</tbody></table>`
+  $('matrix').innerHTML = `<p class="note">R 조회 · W 변경 · RW 둘 다. 자주 쓰이는 테이블이 왼쪽에 온다.${HAS_COMMON ? ' 메뉴 줄에는 그 메뉴가 직접 쓰는 테이블과 공통을 거쳐 변경하는 테이블만 나온다. 공통이 조회하는 테이블은 맨 아래 공통 줄에 있다.' : ''} 메뉴 ${rows.length}/${menus.length}개, 테이블 ${tables.length}/${tset.size}개. 이름을 누르면 그림으로 간다.</p><table><thead><tr><th></th>${tables.map((t) => `<th>${esc(byId.get(t).name)}</th>`).join('')}</tr></thead><tbody>${rows.map((m) => `<tr><th data-id="${esc(m.id)}">${esc(label(m))}</th>${tables.map((t) => { const v = use.get(m.id).get(t) || ''; return `<td class="${v.includes('W') ? 'w' : v ? 'r' : ''}">${v}</td>` }).join('')}</tr>`).join('')}${HAS_COMMON ? `<tr><th data-common="1" style="border-top:2px solid var(--line)">공통</th>${tables.map((t) => { const v = comT.get(t) || ''; return `<td style="border-top:2px solid var(--line)" class="${v.includes('W') ? 'w' : v ? 'r' : ''}">${v}</td>` }).join('')}</tr>` : ''}</tbody></table>`
 }
 $('bMatrix').onclick = () => { if ($('matrix').style.display === 'block' || $('page').style.display === 'block') return cover(null); matrix(); cover('matrix') }
-$('matrix').onclick = (e) => { const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
+$('matrix').onclick = (e) => { if (e.target.closest('th[data-common]')) return navTo('common'); const th = e.target.closest('th[data-id]'); if (th) focus(th.dataset.id) }
 
 // ---------- 보기 전환: 연결 / 저장 흐름 / 테이블 영향도 / 데이터 구조 ----------
 const MODES = [['graph', '연결'], ['step', '단계 보기'], ['flow', '저장 흐름'], ['impact', '테이블 영향도'], ['erd', '데이터 구조']]
 const OPS = { insert: ['ins', '등록'], update: ['upd', '수정'], delete: ['del', '삭제'], merge: ['mrg', '등록·수정'], select: ['sel', '조회'] }
 const lineOf = (src) => Number(String(src || '').split(':').pop()) || 0
 const sortKo = (a, b) => label(a).localeCompare(label(b), 'ko')
-const outTag = (n) => (n.outside ? ' <span class="tag">밖</span>' : '')
+const outTag = (n) => (n.outside ? ' <span class="tag">밖</span>' : n.common ? ' <span class="tag">공통</span>' : '')
 const go = (n, cls = '', view = '') => `<button class="go ${cls}" data-id="${esc(n.id)}"${view ? ` data-view="${view}"` : ''} title="${esc(n.id)}">${esc(label(n))}</button>${outTag(n)}`
 const opOf = (n) => n.op || ((fullOut.get(n.id) || []).some((e) => e.type === 'writes') ? 'update' : 'select')
 const opBadge = (n) => { const o = OPS[opOf(n)] || OPS.select; return `<span class="op ${o[0]}">${o[1]}</span>` }
@@ -915,7 +921,7 @@ const cleans = () => [
 const sum = (list) => list.reduce((a, x) => a + x[3].length, 0)
 const NAVS = [
   ['개요', [['dash', '대시보드']]],
-  ['목록', [['menus', '메뉴 · 화면', () => mineOf('menu').length], ['tree', '화면 구조', () => mineOf('screen').length], ['apis', 'API', () => mineOf('api').length], ['sqls', 'SQL', () => mineOf('sql').length], ['tables', '테이블', () => mineOf('table').length]]],
+  ['목록', [['menus', '메뉴 · 화면', () => mineOf('menu').length], ['tree', '화면 구조', () => mineOf('screen').length], ['apis', 'API', () => mineOf('api').length], ['sqls', 'SQL', () => mineOf('sql').length], ...(HAS_COMMON ? [['common', '공통', () => D.nodes.filter((n) => n.type === 'api' && n.common).length]] : []), ['tables', '테이블', () => mineOf('table').length]]],
   ['관계 캔버스', [['graph', '연결 맵'], ['step', '단계 보기'], ['erd', '테이블 맵']]],
   ['분석', [['flow', '저장 흐름'], ['impact', '테이블 영향도'], ['matrix', '메뉴×테이블 표']]],
   ['점검', [['check', '데이터 점검', () => sum(checks()), true], ['clean', '정리 후보', () => sum(cleans())], ['edits', '고친 것', () => EDITS.length]]],
@@ -989,11 +995,30 @@ const CAT = {
     const tabs = `<div class="tabs" style="margin-bottom:12px">${cl.map(([k, name, , list]) => `<button data-sec="${k}" aria-pressed="${k === cur[0]}">${name} ${list.length}</button>`).join('')}</div><p class="lead">${cur[2]}</p>`
     return listView('정리 후보', '쓰는 곳이 보이지 않는 것이다. 도구가 잇지 못해서일 수도 있으니 지우기 전에 확인한다.', ['항목', '출처'], cur[3].map((n) => ({ q: `${label(n)} ${n.id}`, h: [dot(n) + open(n), `<span class="s">${esc(n.source || '')}</span>`] })), tabs)
   },
+  common() { // 공통 한 장: 공통 API마다 안쪽(SQL·테이블)과 그것을 부르는 메뉴
+    const apis = D.nodes.filter((n) => n.type === 'api' && n.common && !n.outside).sort(sortKo), menus = mineOf('menu'), reach = new Map(menus.map((m) => [m.id, ownDesc(m.id)]))
+    const use = new Map()
+    let rows = ''
+    for (const a of apis) {
+      const sqls = [...fullDesc(a.id)].map((x) => byId.get(x)).filter((x) => x.type === 'sql').sort(sortKo), users = menus.filter((m) => reach.get(m.id).has(a.id))
+      rows += `<tr class="gh"><td colspan="4">${open(a, 'graph')} <span class="s">${esc(a.name)}</span> <span class="s">· 쓰는 메뉴 ${users.length}개${users.length ? ': ' : ''}</span>${users.slice(0, 12).map((m) => open(m, 'hub')).join(', ')}${users.length > 12 ? ' …' : ''}</td></tr>` + (sqls.map((q) => { const ts = tablesOfSql(q.id); for (const e of ts) { const u = use.get(e.to) ?? use.set(e.to, { r: 0, w: 0 }).get(e.to); e.type === 'writes' ? u.w++ : u.r++ } return `<tr><td>${open(q, 'graph')}</td><td>${opBadge(q)}</td><td>${ts.map((e) => `<span class="${e.type === 'writes' ? 'wr' : 'rd'}">${esc(byId.get(e.to)?.name || '')}</span>`).join(', ')}</td><td class="s">${esc(q.source || '')}</td></tr>` }).join('') || '<tr><td colspan="4" class="s">이 API에서 닿는 SQL을 찾지 못했다</td></tr>')
+    }
+    const trow = [...use].map(([t, u]) => [byId.get(t), u]).filter((x) => x[0]).sort((a, b) => b[1].w - a[1].w || a[0].name.localeCompare(b[0].name))
+    const pg = PAGES['common.md']
+    return `<h2>공통</h2><p class="lead">어느 메뉴에서나 부르는 공통 API다. 메뉴 화면에는 "공통을 부른다"까지만 나오고, 그 안쪽은 여기에 한 번만 나온다. 공통 범위는 설정에서 정한다.</p>
+    <div class="hubbar">${pg ? '<button class="mini" data-page="common.md">공통 페이지 읽기</button>' : ''}</div>
+    <div class="cards">${[['공통 API', apis.length], ['SQL', new Set(apis.flatMap((a) => [...fullDesc(a.id)].filter((x) => x.startsWith('sql:')))).size], ['테이블', trow.length], ['변경하는 테이블', trow.filter((x) => x[1].w).length]].map(([k, v]) => `<div class="card" style="cursor:default"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <div class="box"><h3>공통 API와 쿼리 <small>API마다 실행하는 SQL과 그것을 부르는 메뉴</small></h3><table class="ct"><thead><tr><th>SQL</th><th>종류</th><th>테이블</th><th>출처</th></tr></thead><tbody>${rows || '<tr><td class="s">공통 API가 없다</td></tr>'}</tbody></table></div>
+    <div class="box"><h3>공통이 쓰는 테이블 <small>"공통만"은 메뉴 쪽 SQL이 쓰지 않는 테이블</small></h3><table class="ct"><thead><tr><th>테이블</th><th class="num">조회</th><th class="num">변경</th><th></th><th></th></tr></thead><tbody>${trow.map(([t, u]) => `<tr><td>${open(t, 'impact')}${(D.tables || {})[t.name] ? `<div class="s">${esc(D.tables[t.name])}</div>` : ''}</td><td class="num">${u.r || ''}</td><td class="num">${u.w ? `<span class="wr">${u.w}</span>` : ''}</td><td class="s">${t.common ? '공통만' : ''}</td><td class="act">${jump(t, 'impact', '영향도')}</td></tr>`).join('') || '<tr><td class="s">없다</td></tr>'}</tbody></table></div>`
+  },
   hub() { // 메뉴 하나의 모든 것: 제공 쿼리, 닿는 테이블과 영향도, 테이블 관계
     const m = byId.get(hubId); if (!m) return CAT.menus()
-    const d = [...fullDesc(m.id)].map((x) => byId.get(x)), of = (t) => d.filter((x) => x.type === t), apis = of('api').sort(sortKo), tables = of('table')
-    const tset = new Set(tables.map((t) => t.name)), use = new Map()
-    let qrows = ''
+    const d = [...ownDesc(m.id)].map((x) => byId.get(x)), of = (t) => d.filter((x) => x.type === t && !x.common), allApis = d.filter((x) => x.type === 'api').sort(sortKo), apis = allApis.filter((a) => !a.common), cApis = allApis.filter((a) => a.common)
+    const use = new Map(), via = new Set() // via: 공통 API를 거쳐 변경하는 테이블. 영향 범위라서 메뉴에도 남긴다
+    for (const a of cApis) for (const q of fullDesc(a.id)) for (const e of tablesOfSql(q)) if (e.type === 'writes') { via.add(e.to); const u = use.get(e.to) ?? use.set(e.to, { r: 0, w: 0 }).get(e.to); u.w++ }
+    const tables = [...new Set([...d.filter((x) => x.type === 'table').map((x) => x.id), ...via])].map((x) => byId.get(x)).filter(Boolean)
+    const tset = new Set(tables.map((t) => t.name))
+    let qrows = cApis.map((a) => `<tr class="gh"><td colspan="4">${open(a, 'graph')} <span class="tag">공통</span> <span class="s">${esc(a.name)} — 안쪽은 공통에서 본다</span> <button class="mini" data-nav="common">공통 보기</button></td></tr>`).join('')
     for (const a of apis) {
       const sqls = [...fullDesc(a.id)].map((x) => byId.get(x)).filter((x) => x.type === 'sql').sort(sortKo)
       qrows += `<tr class="gh"><td colspan="4">${open(a, 'graph')} <span class="s">${esc(a.name)}</span></td></tr>` + (sqls.map((q) => { const ts = tablesOfSql(q.id); for (const e of ts) { const u = use.get(e.to) ?? use.set(e.to, { r: 0, w: 0 }).get(e.to); e.type === 'writes' ? u.w++ : u.r++ } return `<tr><td>${open(q, 'graph')}</td><td>${opBadge(q)}</td><td>${ts.map((e) => `<span class="${e.type === 'writes' ? 'wr' : 'rd'}">${esc(byId.get(e.to)?.name || '')}</span>`).join(', ')}</td><td class="s">${esc(q.source || '')}</td></tr>` }).join('') || '<tr><td colspan="4" class="s">이 API에서 닿는 SQL을 찾지 못했다</td></tr>')
@@ -1003,9 +1028,9 @@ const CAT = {
     const pg = m.page && PAGES[m.page]
     return `<h2>${esc(m.name)} <small style="font-weight:400;color:var(--sub);font-size:13px">${esc(m.route || '')}</small></h2><p class="lead">이 메뉴가 쓰는 쿼리와 테이블, 테이블을 바꿨을 때의 영향을 한곳에 모았다.</p>
     <div class="hubbar"><button class="btn" data-nav="menus">← 메뉴 목록</button>${jump(m, 'graph', '연결 맵')} ${jump(m, 'flow', '저장 흐름')} ${pg ? `<button class="mini" data-page="${esc(m.page)}">위키 페이지 읽기</button>` : ''}</div>
-    <div class="cards">${[['화면', of('screen').length + of('component').length], ['API', apis.length], ['서비스', of('service').length], ['SQL', of('sql').length], ['테이블', tables.length], ['변경하는 테이블', trow.filter((x) => x[1].w).length]].map(([k, v]) => `<div class="card" style="cursor:default"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <div class="cards">${[['화면', of('screen').length + of('component').length], ['API', apis.length], ...(cApis.length ? [['공통 API', cApis.length]] : []), ['서비스', of('service').length], ['SQL', of('sql').length], ['테이블', tables.length], ['변경하는 테이블', trow.filter((x) => x[1].w).length]].map(([k, v]) => `<div class="card" style="cursor:default"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     <div class="box"><h3>제공 쿼리 <small>API마다 실행하는 SQL. <span class="rd">파랑</span>은 조회, <span class="wr">빨강</span>은 변경. SQL 문장은 출처의 파일·줄에서 본다</small></h3><table class="ct"><thead><tr><th>SQL</th><th>종류</th><th>테이블</th><th>출처</th></tr></thead><tbody>${qrows || '<tr><td class="s">이 메뉴에서 닿는 API가 없다</td></tr>'}</tbody></table></div>
-    <div class="two"><div class="box"><h3>테이블과 영향도 <small>전체 화면 수 = 그 테이블을 바꾸면 영향받는 범위</small></h3><table class="ct"><thead><tr><th>테이블</th><th class="num">조회</th><th class="num">변경</th><th class="num">전체 화면</th><th></th></tr></thead><tbody>${trow.map(([t, u, v]) => `<tr><td>${open(t, 'impact')}${(D.tables || {})[t.name] ? `<div class="s">${esc(D.tables[t.name])}</div>` : ''}</td><td class="num">${u.r || ''}</td><td class="num">${u.w ? `<span class="wr">${u.w}</span>` : ''}</td><td class="num">${v.screens}</td><td class="act">${jump(t, 'impact', '영향도')} ${jump(t, 'erd', '테이블 맵')}</td></tr>`).join('') || '<tr><td class="s">닿는 테이블이 없다</td></tr>'}</tbody></table></div>
+    <div class="two"><div class="box"><h3>테이블과 영향도 <small>전체 화면 수 = 그 테이블을 바꾸면 영향받는 범위</small></h3><table class="ct"><thead><tr><th>테이블</th><th class="num">조회</th><th class="num">변경</th><th class="num">전체 화면</th><th></th></tr></thead><tbody>${trow.map(([t, u, v]) => `<tr><td>${open(t, 'impact')}${via.has(t.id) ? ' <span class="tag">공통 경유</span>' : ''}${(D.tables || {})[t.name] ? `<div class="s">${esc(D.tables[t.name])}</div>` : ''}</td><td class="num">${u.r || ''}</td><td class="num">${u.w ? `<span class="wr">${u.w}</span>` : ''}</td><td class="num">${v.screens}</td><td class="act">${jump(t, 'impact', '영향도')} ${jump(t, 'erd', '테이블 맵')}</td></tr>`).join('') || '<tr><td class="s">닿는 테이블이 없다</td></tr>'}</tbody></table></div>
     <div class="box"><h3>테이블 관계 <small>이 메뉴의 테이블 사이</small></h3><table class="ct"><thead><tr><th>관계</th><th>방향</th><th>근거</th></tr></thead><tbody>${rels.map((j) => `<tr><td>${esc(j.a.join('.'))} = ${esc(j.b.join('.'))}</td><td class="s nw">${j.dir === 'fk' ? `${esc(j.a[0])} → ${esc(j.b[0])}` : j.dir === '1:1' ? '1:1' : '방향 모름'}</td><td class="s">${BASIS[j.basis] || ''}${j.sqls?.length ? ` · SQL ${j.sqls.length}개` : ''}</td></tr>`).join('') || '<tr><td class="s">이 메뉴의 테이블 사이에서 찾은 관계가 없다</td></tr>'}</tbody></table></div></div>`
   },
   edits() { return `<h2>고친 것 <small style="font-weight:400;color:var(--sub);font-size:13px">${EDITS.length}</small></h2><p class="lead">그림에서 끊고·잇고·확인한 것이다. 취소하면 도구가 뽑은 원래 상태로 돌아간다. 고치는 일은 위쪽의 [고치기]를 켜고 항목의 오른쪽 정보나 "데이터 점검"에서 한다.</p><div class="box">${editsHtml()}</div>` },

@@ -179,6 +179,51 @@ if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true })
   ok(calls.length > 0 && calls.every((e) => e.loose), '호출 형태 읽기를 껐으면 모든 화면→API 연결이 추정이어야 한다')
   for (const h of ['CListPage.vue>api:POST /api/biz/a/save', 'CListPage.vue>api:DELETE /api/biz/a/remove', 'DListPage.vue>api:POST /api/biz/c/avatar', 'EOrphanPage.vue>api:DELETE /api/biz/a/remove']) { const [f, to] = h.split('>'); ok(E.some((e) => e.from.endsWith('/' + f) && e.to === to), `안전망만으로 이어져야 한다: ${h}`) }
 }
+// 공통 범위: 공통 항목에 표시만 붙이고 연결은 빼지 않는다. 메뉴 페이지는 공통의 안쪽을 풀지 않고, 공통 페이지가 한 장 생긴다. 비우면 전과 같다
+{
+  console.log('[공통 범위] config.local.md 의 공통 범위')
+  const c = CASES.find((x) => x.loose), mk = (name, withCommon) => {
+    const wiki = path.join(tmp, name); ok(run(repo, ['install.mjs', wiki]).code === 0, '설치 실패')
+    fs.writeFileSync(path.join(wiki, 'config.local.md'), `## 소스 위치\n| 별칭 | 구분 | 경로 |\n|---|---|---|\n| FE | 프론트 | ${path.join(repo, c.fe)} |\n| BE | 백엔드 | ${path.join(repo, c.be)} |\n\n## 담당 범위\n| 별칭 | 경로 |\n|---|---|\n| FE | src/modules/biz |\n| BE | src/main/java/com/x/biz |\n| BE | src/main/resources/mapper/biz |\n${withCommon ? '\n## 공통 범위\n| 별칭 | 공통 경로 |\n|---|---|\n| FE | src/modules/biz/common |\n| BE | src/main/java/com/x/biz/common |\n| BE | src/main/resources/mapper/biz/common |\n' : ''}`)
+    const x = run(wiki, ['tools/wiki-extract.mjs']); ok(x.code === 0, '추출 실패: ' + x.out.slice(-200))
+    const a = run(wiki, ['tools/wiki-agent.mjs', 'start', 'all']); ok(a.code === 0, '페이지 생성 실패: ' + a.out.slice(-300))
+    const J = (f) => JSON.parse(fs.readFileSync(path.join(wiki, f), 'utf8'))
+    return { wiki, N: J('data/skeleton-nodes.json'), E: J('data/skeleton-edges.json'), page: (f) => (fs.existsSync(path.join(wiki, f)) ? fs.readFileSync(path.join(wiki, f), 'utf8') : null), rep: fs.readFileSync(path.join(wiki, 'data/skeleton-report.md'), 'utf8') }
+  }
+  const off = mk('common-off', false), on = mk('common-on', true)
+  const n = (id) => on.N.find((x) => x.id === id)
+  // 비우면: 표시도 공통 페이지도 없다
+  ok(!off.N.some((x) => x.common) && off.page('common.md') === null && !off.rep.includes('## 공통\n'), '공통 범위를 비웠는데 공통 표시나 공통 페이지가 생겼다')
+  // 적으면: 연결은 그대로, 표시만 붙는다
+  const strip = (N) => JSON.stringify(N.map(({ common, ...x }) => x))
+  ok(JSON.stringify(on.E) === JSON.stringify(off.E) && strip(on.N) === strip(off.N), '공통 범위를 적었더니 연결이나 항목이 달라졌다 (표시만 붙어야 한다)')
+  for (const id of ['api:POST /api/biz/common/codes', 'service:CommonService.codes', 'sql:CommonMapper.selectCodes', 'table:TB_CM_CODE', 'table:TB_CM_USE_LOG']) ok(n(id)?.common === true, `공통 표시가 있어야 한다: ${id}`)
+  for (const id of ['table:TB_ORD', 'api:POST /api/biz/h/list', 'service:OverSvc.calc', 'screen:modules/biz/g/views/GPage.vue']) ok(n(id) && !n(id).common, `공통 표시가 없어야 한다: ${id}`) // TB_ORD 는 메뉴 쪽 SQL도 쓴다
+  ok(on.E.some((e) => e.from === 'screen:modules/biz/g/views/GPage.vue' && e.to === 'api:POST /api/biz/common/codes'), '화면 → 공통 API 연결이 사라졌다')
+  ok(/## 공통\n/.test(on.rep) && /\| POST \/api\/biz\/common\/codes \| 2 \| 0 \|/.test(on.rep) && /\| POST \/api\/biz\/common\/log \| 1 \| 1 \|/.test(on.rep), '보고서의 공통 절에 공통 API와 부르는 메뉴 수·변경하는 테이블 수가 없다')
+  // 메뉴 페이지: 공통은 부른다는 사실만
+  const g = on.page('menus/modules-biz-g-views-gpage.md') ?? '', g0 = off.page('menus/modules-biz-g-views-gpage.md') ?? ''
+  ok(g.includes('POST /api/biz/common/codes (공통)') && g.includes('[공통](../common.md)'), '메뉴 페이지에 공통 API가 (공통) 표시와 공통 페이지 링크로 있어야 한다')
+  ok(!g.includes('CommonMapper.selectCodes') && !g.includes('TB_CM_CODE') && g0.includes('CommonMapper.selectCodes') && g0.includes('TB_CM_CODE'), '메뉴 페이지에 공통으로만 닿는 SQL·테이블이 풀려 있다 (공통 범위를 비우면 풀려 있어야 한다)')
+  ok(g.includes('TB_CM_USE_LOG (W, 공통 경유)') && /\| TB_CM_USE_LOG \(공통\) \|  \| O \(공통 경유\) \|/.test(g), '공통 API가 변경하는 테이블은 메뉴 페이지에 "공통 경유"로 남아야 한다')
+  const h = on.page('menus/modules-biz-h-views-hhome.md') ?? '', h0 = off.page('menus/modules-biz-h-views-hhome.md') ?? ''
+  const rel = (x) => x.split(/^## 8\. 관련 메뉴$/m)[1]?.split(/^## 9/m)[0] ?? ''
+  ok(rel(h0).includes('TB_CM_CODE') && !rel(h).includes('TB_CM_CODE') && rel(h).includes('TB_BIZ'), '공통 테이블을 함께 쓴다는 이유만으로 관련 메뉴에 나온다 (비우면 나와야 하고, 메뉴 쪽 테이블은 남아야 한다)')
+  // 공통 페이지
+  const cp = on.page('common.md') ?? ''
+  ok(/\| POST \/api\/biz\/common\/codes \| CommonController\.codes \| CommonService\.codes \| CommonMapper\.selectCodes \| TB_CM_CODE \(R\) \|/.test(cp), '공통 페이지에 공통 API의 안쪽이 없다')
+  ok(/\| POST \/api\/biz\/common\/codes \| \[g\/GPage\]\(menus\/modules-biz-g-views-gpage\.md\) \| GPage\.vue \|/.test(cp) && /\| POST \/api\/biz\/common\/codes \| \[h\/HHome\]\(menus\/modules-biz-h-views-hhome\.md\) \| HListPage\.vue \|/.test(cp), '공통 페이지에 쓰는 메뉴와 화면이 없다')
+  ok(/\| TB_CM_CODE \| O \|  \| O \|/.test(cp) && /\| TB_ORD \| O \|  \|  \|/.test(cp) && cp.includes('변경하는 테이블이 있다: TB_CM_USE_LOG'), '공통 페이지의 테이블 표나 주의사항이 맞지 않다')
+  ok(fs.readFileSync(path.join(on.wiki, 'index.md'), 'utf8').includes('(common.md)'), '목차에 공통 페이지가 없다')
+  const lint = run(on.wiki, ['tools/wiki-lint.mjs']); ok(/오류 0건/.test(lint.out), '공통 범위를 적은 위키가 점검을 통과하지 못했다: ' + lint.out.split('\n').filter((l) => l.includes('오류')).slice(0, 4).join(' / '))
+  // 사람이 고친 공통 페이지는 덮어쓰지 않는다
+  fs.appendFileSync(path.join(on.wiki, 'common.md'), '\n사람이 적은 줄\n'); run(on.wiki, ['tools/wiki-agent.mjs', 'start', 'all'])
+  ok(fs.readFileSync(path.join(on.wiki, 'common.md'), 'utf8').includes('사람이 적은 줄'), '사람이 고친 공통 페이지를 덮어썼다')
+  // 공통 범위가 담당 범위 밖이면 멈춘다
+  fs.writeFileSync(path.join(on.wiki, 'config.local.md'), fs.readFileSync(path.join(on.wiki, 'config.local.md'), 'utf8').replace('| FE | src/modules/biz/common |', '| FE | src/router |'))
+  const bad = run(on.wiki, ['tools/wiki-extract.mjs']); ok(bad.code !== 0 && /공통 범위 FE: src\/router 가 담당 범위 밖이다/.test(bad.out), '담당 범위 밖의 공통 경로를 막지 않았다')
+}
+
 // 그림에서 끊고·잇고·확인한 것(data/links.json)이 다시 뽑아도 유지되는지
 {
   console.log('[고친 연결] data/links.json')
